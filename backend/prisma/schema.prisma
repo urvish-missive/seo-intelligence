@@ -189,6 +189,7 @@ model Workspace {
   auditLogs          AuditLog[]
   googleAccounts     GoogleAccount[]
   clarityConnections ClarityConnection[]
+  bingAccounts       BingAccount[]
   syncSchedules      SyncSchedule[]
   seoAnalysisRuns    SEOAnalysisRun[]
   seoFindings        SEOFinding[]
@@ -485,6 +486,7 @@ model IntegrationConnection {
   workspaceId           String
   googleAccountId       String?
   clarityConnectionId   String?
+  bingAccountId         String?
   integrationType       IntegrationType
   status                IntegrationStatus @default(NOT_CONNECTED)
   selectedProperty      String?           @db.VarChar(500)
@@ -503,6 +505,7 @@ model IntegrationConnection {
   website           Website            @relation(fields: [websiteId], references: [id], onDelete: Cascade)
   googleAccount     GoogleAccount?     @relation(fields: [googleAccountId], references: [id], onDelete: SetNull)
   clarityConnection ClarityConnection? @relation(fields: [clarityConnectionId], references: [id], onDelete: SetNull)
+  bingAccount       BingAccount?       @relation(fields: [bingAccountId], references: [id], onDelete: SetNull)
   oauthAccount      OAuthAccount?
   syncJobs          SyncJob[]
   syncHistory       SyncHistory[]
@@ -514,6 +517,7 @@ model IntegrationConnection {
   @@index([workspaceId])
   @@index([googleAccountId])
   @@index([clarityConnectionId])
+  @@index([bingAccountId])
   @@index([integrationType])
   @@index([status])
 }
@@ -1688,6 +1692,28 @@ model MCPToolExecutionLog {
 // ─────────────────────────────────────────────────────────────────────
 // BING WEBMASTER TOOLS METRICS
 // ─────────────────────────────────────────────────────────────────────
+
+// A Bing Webmaster Tools API key, added once per workspace and reused by any
+// number of websites (each website picks one of its verified sites)
+model BingAccount {
+  id              String            @id @default(uuid())
+  workspaceId     String
+  name            String            @db.VarChar(255)
+  apiKeyEnc       String            @db.Text
+  status          IntegrationStatus @default(CONNECTED)
+  siteCount       Int               @default(0)
+  lastValidatedAt DateTime?
+  lastError       String?           @db.Text
+  createdById     String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  workspace    Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  integrations IntegrationConnection[]
+
+  @@map("bing_accounts")
+  @@index([workspaceId])
+}
 
 // Daily clicks and impressions (GetRankAndTrafficStats)
 model BingDailyMetric {

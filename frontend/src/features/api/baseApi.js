@@ -84,6 +84,7 @@ export const baseApi = createApi({
     'ClarityConnections',
     'ClaritySnapshots',
     'ClarityCsvImports',
+    'BingAccounts',
     'SyncStatus',
     'SyncSchedules',
     'SyncJobs',

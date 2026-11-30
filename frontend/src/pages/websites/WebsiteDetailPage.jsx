@@ -37,8 +37,10 @@ import {
   Flame,
   RotateCcw,
 } from 'lucide-react';
+import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
 export default function WebsiteDetailPage() {
+  const confirm = useConfirm();
   const { websiteId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const workspace = useSelector(selectActiveWorkspace);
@@ -71,6 +73,17 @@ export default function WebsiteDetailPage() {
   const integrations = integrationsData?.data || [];
   const clarityConn = integrations.find((i) => i.integrationType === 'CLARITY');
 
+  // ?connect=GA4|GSC|CLARITY (from the Integrations page) opens the matching picker
+  useEffect(() => {
+    const requestedConnect = searchParams.get('connect');
+    if (!requestedConnect || isLoadingIntegrations) return;
+    const type = requestedConnect.toUpperCase();
+    setActiveMainTab('integrations');
+    if (type === 'GA4' || type === 'GSC') handleOpenConnect(type);
+    else if (type === 'CLARITY') setClarityMapModalOpen(true);
+    setSearchParams({}, { replace: true });
+  }, [searchParams, setSearchParams, isLoadingIntegrations]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     const requestedSync = searchParams.get('sync');
     if (!requestedSync || isLoadingIntegrations) return;
@@ -97,7 +110,7 @@ export default function WebsiteDetailPage() {
   };
 
   const handleDisconnect = async (type) => {
-    if (confirm(`Are you sure you want to disconnect ${type} from this website?`)) {
+    if (await confirm({ title: `Disconnect ${type}?`, message: `${type} will stop syncing for this website. Data already imported stays.`, confirmText: 'Disconnect', tone: 'danger' })) {
       try {
         await disconnectProperty({
           workspaceId: workspace?.id,
@@ -112,9 +125,12 @@ export default function WebsiteDetailPage() {
 
   const handleDisconnectClarity = async () => {
     if (
-      confirm(
-        'Are you sure you want to unlink Microsoft Clarity from this website? Historical imported snapshots and metrics will remain preserved.'
-      )
+      await confirm({
+        title: 'Unlink Microsoft Clarity?',
+        message: 'Clarity will stop syncing for this website. Imported snapshots and metrics stay.',
+        confirmText: 'Unlink',
+        tone: 'danger',
+      })
     ) {
       try {
         await unmapClarity({
@@ -308,8 +324,8 @@ export default function WebsiteDetailPage() {
             <div className="space-y-4">
               {/* GA4 CARD */}
               <div className="p-4 rounded-xl border border-surface-200 bg-surface-50/50 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="font-semibold text-sm text-surface-900">Google Analytics 4</span>
                     <span className="text-2xs bg-surface-200 text-surface-700 px-1.5 py-0.5 rounded font-mono">
                       GA4
@@ -327,7 +343,7 @@ export default function WebsiteDetailPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {ga4IsMapped ? (
                       <>
                         <button
@@ -385,8 +401,8 @@ export default function WebsiteDetailPage() {
 
               {/* GSC CARD */}
               <div className="p-4 rounded-xl border border-surface-200 bg-surface-50/50 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="font-semibold text-sm text-surface-900">Google Search Console</span>
                     <span className="text-2xs bg-surface-200 text-surface-700 px-1.5 py-0.5 rounded font-mono">
                       GSC
@@ -404,7 +420,7 @@ export default function WebsiteDetailPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {gscIsMapped ? (
                       <>
                         <button
@@ -462,8 +478,8 @@ export default function WebsiteDetailPage() {
 
               {/* Microsoft Clarity Card */}
               <div className="p-4 rounded-xl border border-surface-200 bg-surface-50/50 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="font-semibold text-sm text-surface-900">Microsoft Clarity</span>
                     <span className="text-2xs bg-surface-200 text-surface-700 px-1.5 py-0.5 rounded font-mono">
                       CLARITY
@@ -479,7 +495,7 @@ export default function WebsiteDetailPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     {clarityConn?.status === 'CONNECTED' ? (
                       <>
                         <button

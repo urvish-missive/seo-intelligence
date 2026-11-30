@@ -23,8 +23,10 @@ import {
   ArrowLeft,
 } from 'lucide-react';
 import AgencyOverviewTable from '../../features/analytics/components/AgencyOverviewTable.jsx';
+import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
 export default function ClientDetailPage() {
+  const confirm = useConfirm();
   const { clientId } = useParams();
   const workspace = useSelector(selectActiveWorkspace);
 
@@ -64,7 +66,7 @@ export default function ClientDetailPage() {
   };
 
   const handleUnassign = async (userId) => {
-    if (window.confirm('Remove this member from the client account?')) {
+    if (await confirm({ title: 'Remove member?', message: 'This member will lose access to this client account.', confirmText: 'Remove', tone: 'danger' })) {
       await removeMember({
         workspaceId: workspace.id,
         clientId,

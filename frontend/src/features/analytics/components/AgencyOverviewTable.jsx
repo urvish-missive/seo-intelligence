@@ -305,6 +305,12 @@ export default function AgencyOverviewTable({ workspaceId, filterClientId }) {
                               w.integrations?.clarity ? 'bg-emerald-500' : 'bg-surface-300'
                             }`}
                           />
+                          <span
+                            title={`Bing: ${w.integrations?.bing ? 'Connected' : 'Not Connected'}`}
+                            className={`w-2 h-2 rounded-full ${
+                              w.integrations?.bing ? 'bg-emerald-500' : 'bg-surface-300'
+                            }`}
+                          />
                         </div>
                       </td>
 

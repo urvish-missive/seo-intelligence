@@ -28,8 +28,10 @@ import {
   ExternalLink,
   Code2,
 } from 'lucide-react';
+import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
 export default function MCPManagementPage() {
+  const confirm = useConfirm();
   const activeWorkspace = useSelector(selectActiveWorkspace);
   const workspaceId = activeWorkspace?.id;
 
@@ -91,7 +93,7 @@ export default function MCPManagementPage() {
   };
 
   const handleRevokeToken = async (tokenId) => {
-    if (!window.confirm('Are you sure you want to revoke this MCP access token? Connected clients will lose access immediately.')) {
+    if (!(await confirm({ title: 'Revoke access token?', message: 'Connected MCP clients using this token will lose access immediately.', confirmText: 'Revoke', tone: 'danger' }))) {
       return;
     }
     try {

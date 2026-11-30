@@ -1,6 +1,7 @@
 // frontend/src/features/ai/components/ConversationSidebar.jsx
 import React, { useState } from 'react';
 import { Plus, MessageSquare, Trash2, Search, Sparkles, X } from 'lucide-react';
+import { useConfirm } from '../../../components/common/ConfirmDialog.jsx';
 
 export default function ConversationSidebar({
   conversations = [],
@@ -12,6 +13,7 @@ export default function ConversationSidebar({
   isOpen = false,
   onClose,
 }) {
+  const confirm = useConfirm();
   const [searchTerm, setSearchTerm] = useState('');
 
   const filtered = conversations.filter(c =>
@@ -111,9 +113,9 @@ export default function ConversationSidebar({
 
                   <button
                     type="button"
-                    onClick={(e) => {
+                    onClick={async (e) => {
                       e.stopPropagation();
-                      if (window.confirm('Delete this conversation thread?')) {
+                      if (await confirm({ title: 'Delete conversation?', message: 'This conversation thread and its messages will be deleted.', confirmText: 'Delete', tone: 'danger' })) {
                         onDeleteConversation(conv.id);
                       }
                     }}

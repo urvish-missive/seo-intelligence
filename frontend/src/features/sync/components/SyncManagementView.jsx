@@ -24,8 +24,10 @@ import {
   Server,
   Zap,
 } from 'lucide-react';
+import { useConfirm } from '../../../components/common/ConfirmDialog.jsx';
 
 export default function SyncManagementView({ workspaceId, websiteId }) {
+  const confirm = useConfirm();
   const [selectedScheduleProvider, setSelectedScheduleProvider] = useState(null);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState(null);
@@ -95,7 +97,7 @@ export default function SyncManagementView({ workspaceId, websiteId }) {
   };
 
   const handleCancelJob = async (jobId) => {
-    if (confirm('Cancel this in-flight or queued job?')) {
+    if (await confirm({ title: 'Cancel sync job?', message: 'This stops the running or queued sync job.', confirmText: 'Cancel job', cancelText: 'Keep it', tone: 'danger' })) {
       try {
         await cancelJob({ workspaceId, jobId }).unwrap();
         refetchHistory();

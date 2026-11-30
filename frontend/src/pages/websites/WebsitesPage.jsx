@@ -28,6 +28,7 @@ import {
   CheckCircle2,
   Clock,
 } from 'lucide-react';
+import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
 const normalizeDomain = (input) => {
   if (!input) return '';
@@ -54,6 +55,7 @@ const websiteSchema = z.object({
 });
 
 export default function WebsitesPage() {
+  const confirm = useConfirm();
   const [searchParams] = useSearchParams();
   const preselectedClientId = searchParams.get('clientId') || '';
 
@@ -120,13 +122,13 @@ export default function WebsitesPage() {
   };
 
   const handleArchive = async (websiteId) => {
-    if (window.confirm('Toggle archive status for this website?')) {
+    if (await confirm({ title: 'Change archive status?', message: 'Archived websites stop syncing and are hidden from active lists. You can restore them later.', confirmText: 'Continue' })) {
       await archiveWebsite({ workspaceId: workspace.id, websiteId });
     }
   };
 
   const handleDelete = async (websiteId, domain) => {
-    if (window.confirm(`Permanently remove website "${domain}"?`)) {
+    if (await confirm({ title: `Remove ${domain}?`, message: 'This permanently removes the website and all its imported data. It cannot be undone.', confirmText: 'Remove permanently', tone: 'danger' })) {
       await deleteWebsite({ workspaceId: workspace.id, websiteId });
     }
   };
@@ -240,9 +242,10 @@ export default function WebsitesPage() {
                   </td>
                   <td>
                     <div className="flex gap-1">
-                      {['GA4', 'GSC', 'CLARITY'].map((type) => {
+                      {['GA4', 'GSC', 'CLARITY', 'BING'].map((type) => {
                         const integration = ws.integrations?.find((i) => i.integrationType === type);
-                        const isConnected = integration?.status === 'CONNECTED';
+                        // A sync in progress is still a connected integration
+                        const isConnected = ['CONNECTED', 'SYNCING'].includes(integration?.status);
                         return (
                           <span
                             key={type}

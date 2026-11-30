@@ -8,7 +8,7 @@ import logger from '../../utils/logger.js';
 export class WebsiteIntegrationService {
   /**
    * Get all external integration statuses for a website.
-   * Ensures GA4, GSC, and CLARITY states are consistently represented.
+   * Ensures GA4, GSC, CLARITY and BING states are consistently represented.
    */
   async getWebsiteIntegrations(workspaceId, websiteId) {
     const website = await prisma.website.findFirst({
@@ -44,7 +44,7 @@ export class WebsiteIntegrationService {
       throw new NotFoundError('Website not found in this workspace.');
     }
 
-    const standardTypes = ['GA4', 'GSC', 'CLARITY'];
+    const standardTypes = ['GA4', 'GSC', 'CLARITY', 'BING'];
     const integrationsMap = new Map(
       website.integrations.map((conn) => [conn.integrationType, conn])
     );

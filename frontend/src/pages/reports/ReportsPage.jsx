@@ -40,8 +40,10 @@ import {
   Sliders,
   ChevronRight,
 } from 'lucide-react';
+import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
 export default function ReportsPage() {
+  const confirm = useConfirm();
   const workspace = useSelector(selectActiveWorkspace);
   const accessToken = useSelector((state) => state.auth?.accessToken);
   const workspaceId = workspace?.id;
@@ -645,8 +647,8 @@ export default function ReportsPage() {
                           </>
                         )}
                         <button
-                          onClick={() => {
-                            if (confirm('Delete this report and storage files permanently?')) {
+                          onClick={async () => {
+                            if (await confirm({ title: 'Delete report?', message: 'The report and its PDF/Excel files will be deleted permanently.', confirmText: 'Delete', tone: 'danger' })) {
                               deleteReport({ workspaceId, reportId: r.id });
                             }
                           }}
@@ -752,8 +754,8 @@ export default function ReportsPage() {
                           )}
                         </button>
                         <button
-                          onClick={() => {
-                            if (confirm('Delete this automated schedule permanently?')) {
+                          onClick={async () => {
+                            if (await confirm({ title: 'Delete schedule?', message: 'This automated report schedule will be deleted permanently.', confirmText: 'Delete', tone: 'danger' })) {
                               deleteSchedule({ workspaceId, scheduleId: s.id });
                             }
                           }}

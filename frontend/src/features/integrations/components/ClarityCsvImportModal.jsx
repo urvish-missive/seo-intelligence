@@ -14,6 +14,7 @@ import {
   useGetClarityCsvImportsQuery,
   useDeleteClarityCsvImportMutation,
 } from '../../analytics/analyticsApi.js';
+import { useConfirm } from '../../../components/common/ConfirmDialog.jsx';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (ym) => (ym ? `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(0, 4)}` : '—');
@@ -75,6 +76,7 @@ function errorText(err) {
 
 /** The upload, preview and imported-months list, usable inside any dialog. */
 export function ClarityCsvImporter({ workspaceId, websiteId }) {
+  const confirm = useConfirm();
   const inputRef = useRef(null);
   const folderRef = useRef(null);
   const [notice, setNotice] = useState(null);
@@ -460,8 +462,8 @@ export function ClarityCsvImporter({ workspaceId, websiteId }) {
                     type="button"
                     className="p-1 text-surface-400 hover:text-rose-600"
                     title="Delete this import"
-                    onClick={() => {
-                      if (window.confirm(`Delete the imported Clarity figures for ${monthLabel(i.month)}?`)) {
+                    onClick={async () => {
+                      if (await confirm({ title: `Delete ${monthLabel(i.month)} import?`, message: 'The imported Clarity figures for this month will be removed. You can import the file again later.', confirmText: 'Delete', tone: 'danger' })) {
                         deleteImport({ workspaceId, websiteId, importId: i.id });
                       }
                     }}

@@ -3,148 +3,20 @@
 // connect with an API key, choose the site, import, change or unlink.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Link2, RefreshCw, Unlink, Loader2, CheckCircle2, AlertCircle, KeyRound, ExternalLink } from 'lucide-react';
-import Modal from '../../../components/common/Modal.jsx';
+import { Link2, RefreshCw, Unlink, CheckCircle2, AlertCircle } from 'lucide-react';
+import BingConnectModal from './BingConnectModal.jsx';
 import {
   useGetBingStatusQuery,
-  useListBingSitesMutation,
-  useConnectBingMutation,
   useImportBingMutation,
   useDisconnectBingMutation,
 } from '../bingApi.js';
+import { useConfirm } from '../../../components/common/ConfirmDialog.jsx';
 
 const errorText = (e) => e?.data?.error?.message || e?.data?.message || e?.message || 'Something went wrong.';
 const fmtDate = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
-function ConnectBingModal({ isOpen, onClose, workspaceId, websiteId, websiteDomain, hasStoredKey, currentSite, onConnected }) {
-  const [apiKey, setApiKey] = useState('');
-  const [sites, setSites] = useState(null);
-  const [siteUrl, setSiteUrl] = useState('');
-  const [error, setError] = useState(null);
-  const [listSites, { isLoading: loading }] = useListBingSitesMutation();
-  const [connectBing, { isLoading: connecting }] = useConnectBingMutation();
-
-  // Changing the site of an existing connection: load sites with the saved key
-  useEffect(() => {
-    if (!isOpen) return;
-    setApiKey('');
-    setSites(null);
-    setSiteUrl('');
-    setError(null);
-    if (hasStoredKey) loadSites('');
-  }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function loadSites(key) {
-    setError(null);
-    try {
-      const res = await listSites({ workspaceId, websiteId, apiKey: key }).unwrap();
-      setSites(res.data.sites);
-      setSiteUrl(currentSite || res.data.suggested || res.data.sites[0]?.url || '');
-      if (!res.data.sites.length) setError('This API key has no sites in Bing Webmaster Tools. Add and verify the site there first.');
-    } catch (e) {
-      setSites(null);
-      setError(errorText(e));
-    }
-  }
-
-  async function connect() {
-    setError(null);
-    try {
-      await connectBing({ workspaceId, websiteId, apiKey: apiKey.trim() || undefined, siteUrl }).unwrap();
-      onConnected();
-      onClose();
-    } catch (e) {
-      setError(errorText(e));
-    }
-  }
-
-  return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Connect Bing Webmaster Tools">
-      <div className="space-y-4">
-        <div className="p-3 rounded-lg bg-brand-50 border border-brand-100 text-xs text-surface-700 space-y-1">
-          <p className="font-semibold text-surface-800">Get your API key</p>
-          <ol className="list-decimal ml-4 space-y-0.5">
-            <li>
-              Open{' '}
-              <a href="https://www.bing.com/webmasters" target="_blank" rel="noreferrer" className="text-brand-700 underline inline-flex items-center gap-0.5">
-                Bing Webmaster Tools <ExternalLink className="w-3 h-3" />
-              </a>{' '}
-              and sign in.
-            </li>
-            <li>
-              Click the <strong>Settings</strong> (gear) icon → <strong>API access</strong> → <strong>API key</strong>.
-            </li>
-            <li>Generate or copy the key and paste it below.</li>
-          </ol>
-          <p className="text-surface-500">The key is stored encrypted and only used to read this site&apos;s search data.</p>
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-surface-700 mb-1.5">
-            API key {hasStoredKey && <span className="text-surface-400 font-normal">(leave empty to keep the saved key)</span>}
-          </label>
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <KeyRound className="w-4 h-4 text-surface-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                className="input w-full pl-8 font-mono text-xs"
-                placeholder={hasStoredKey ? '•••••••• saved' : 'Paste your Bing API key'}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-              />
-            </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm whitespace-nowrap"
-              onClick={() => loadSites(apiKey.trim())}
-              disabled={loading || (!apiKey.trim() && !hasStoredKey)}
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-              Load my sites
-            </button>
-          </div>
-        </div>
-
-        {sites && sites.length > 0 && (
-          <div>
-            <p className="text-xs font-medium text-surface-700 mb-1.5">Choose the site for {websiteDomain}</p>
-            <div className="max-h-56 overflow-y-auto border border-surface-200 rounded-lg divide-y divide-surface-100">
-              {sites.map((s) => (
-                <label key={s.url} className="flex items-center gap-2.5 px-3 py-2 text-sm cursor-pointer hover:bg-surface-50">
-                  <input type="radio" name="bing-site" checked={siteUrl === s.url} onChange={() => setSiteUrl(s.url)} />
-                  <span className="flex-1 break-all">{s.url}</span>
-                  {s.verified === false && <span className="text-2xs text-amber-600">Not verified</span>}
-                </label>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {error && (
-          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex gap-2">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            {error}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2 pt-2 border-t border-surface-100">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={connect} disabled={!siteUrl || connecting}>
-            {connecting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
-            Connect &amp; import
-          </button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
 export default function BingIntegrationCard({ workspaceId, websiteId, websiteDomain }) {
+  const confirm = useConfirm();
   const statusQuery = useGetBingStatusQuery({ workspaceId, websiteId }, { skip: !workspaceId || !websiteId });
   const status = statusQuery.data?.data;
   const [importBing] = useImportBingMutation();
@@ -186,7 +58,15 @@ export default function BingIntegrationCard({ workspaceId, websiteId, websiteDom
   }
 
   async function unlink() {
-    if (!window.confirm('Unlink Bing Webmaster Tools from this website? Imported data stays, but daily sync stops and the saved API key is removed.')) return;
+    if (
+      !(await confirm({
+        title: 'Unlink Bing Webmaster Tools?',
+        message: 'Automatic sync stops and the saved API key is removed. Data already imported stays.',
+        confirmText: 'Unlink',
+        tone: 'danger',
+      }))
+    )
+      return;
     try {
       await disconnectBing({ workspaceId, websiteId }).unwrap();
       setMessage(null);
@@ -199,8 +79,8 @@ export default function BingIntegrationCard({ workspaceId, websiteId, websiteDom
 
   return (
     <div className="p-4 rounded-xl border border-surface-200 bg-surface-50/50 space-y-3">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="font-semibold text-sm text-surface-900">Bing Webmaster Tools</span>
           <span className="text-2xs bg-surface-200 text-surface-700 px-1.5 py-0.5 rounded font-mono">BING</span>
           <span
@@ -211,7 +91,7 @@ export default function BingIntegrationCard({ workspaceId, websiteId, websiteDom
             {importing ? 'SYNCING' : status?.status || 'NOT_CONNECTED'}
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {connected ? (
             <>
               <button onClick={startImport} disabled={importing} className="btn-secondary btn-sm inline-flex items-center gap-1 text-xs">
@@ -240,6 +120,11 @@ export default function BingIntegrationCard({ workspaceId, websiteId, websiteDom
 
       {connected && (
         <div className="p-2.5 rounded-lg bg-surface-100 text-xs text-surface-700 flex flex-wrap items-center gap-4">
+          {status.account && (
+            <div>
+              Account: <strong>{status.account.name}</strong>
+            </div>
+          )}
           <div>
             Site: <strong>{status.siteUrl}</strong>
           </div>
@@ -268,13 +153,13 @@ export default function BingIntegrationCard({ workspaceId, websiteId, websiteDom
         </div>
       )}
 
-      <ConnectBingModal
+      <BingConnectModal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
         workspaceId={workspaceId}
         websiteId={websiteId}
         websiteDomain={websiteDomain}
-        hasStoredKey={connected}
+        currentAccountId={status?.account?.id}
         currentSite={status?.siteUrl}
         onConnected={() => startImport()}
       />

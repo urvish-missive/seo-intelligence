@@ -26,6 +26,7 @@ import {
   Trash2,
   ExternalLink,
 } from 'lucide-react';
+import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
 const clientSchema = z.object({
   name: z.string().trim().min(2, 'Client name must be at least 2 characters'),
@@ -37,6 +38,7 @@ const clientSchema = z.object({
 });
 
 export default function ClientsPage() {
+  const confirm = useConfirm();
   const workspace = useSelector(selectActiveWorkspace);
   const permissions = useSelector(selectUserPermissions);
 
@@ -83,13 +85,13 @@ export default function ClientsPage() {
   };
 
   const handleArchive = async (clientId) => {
-    if (window.confirm('Toggle archive status for this client?')) {
+    if (await confirm({ title: 'Change archive status?', message: 'Archived clients are hidden from active lists. You can restore them later.', confirmText: 'Continue' })) {
       await archiveClient({ workspaceId: workspace.id, clientId });
     }
   };
 
   const handleDelete = async (clientId, name) => {
-    if (window.confirm(`Permanently delete client "${name}" and all associated records?`)) {
+    if (await confirm({ title: `Delete ${name}?`, message: 'This permanently deletes the client and all its websites, data and reports. It cannot be undone.', confirmText: 'Delete permanently', tone: 'danger' })) {
       await deleteClient({ workspaceId: workspace.id, clientId });
     }
   };

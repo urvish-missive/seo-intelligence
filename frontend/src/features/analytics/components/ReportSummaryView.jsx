@@ -145,7 +145,7 @@ export default function ReportSummaryView({ workspaceId, websiteId, dateRange })
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {['GA4', 'GSC', 'CLARITY'].map((p) => {
+          {['GA4', 'GSC', 'CLARITY', 'BING'].map((p) => {
             const f = freshness[p];
             return (
               <span
@@ -155,7 +155,7 @@ export default function ReportSummaryView({ workspaceId, websiteId, dateRange })
                   f?.connected ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-surface-100 text-surface-500 border-surface-200'
                 }`}
               >
-                {p === 'CLARITY' ? 'Clarity' : p} {f?.connected ? '●' : '○'}
+                {p === 'CLARITY' ? 'Clarity' : p === 'BING' ? 'Bing' : p} {f?.connected ? '●' : '○'}
               </span>
             );
           })}

@@ -33,6 +33,7 @@ import {
   Check,
   AlertCircle,
 } from 'lucide-react';
+import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
 const inviteSchema = z.object({
   email: z.string().trim().email('Invalid email address'),
@@ -40,6 +41,7 @@ const inviteSchema = z.object({
 });
 
 export default function MembersPage() {
+  const confirm = useConfirm();
   const workspace = useSelector(selectActiveWorkspace);
   const currentUser = useSelector(selectCurrentUser);
   const permissions = useSelector(selectUserPermissions);
@@ -106,7 +108,7 @@ export default function MembersPage() {
   };
 
   const handleRemove = async (memberId, memberName) => {
-    if (window.confirm(`Are you sure you want to remove ${memberName} from this workspace?`)) {
+    if (await confirm({ title: `Remove ${memberName}?`, message: 'They will lose access to this workspace immediately.', confirmText: 'Remove', tone: 'danger' })) {
       await removeMember({ workspaceId: workspace.id, memberId });
     }
   };

@@ -1115,7 +1115,7 @@ export class AnalyticsDataService {
                 clarityFrustratedSessions: frictionEvents,
               },
               integrationDetails: web.integrations,
-              integrations: { ga4: isLive('GA4'), gsc: isLive('GSC'), clarity: isLive('CLARITY') },
+              integrations: { ga4: isLive('GA4'), gsc: isLive('GSC'), clarity: isLive('CLARITY'), bing: isLive('BING') },
             };
           })
         );

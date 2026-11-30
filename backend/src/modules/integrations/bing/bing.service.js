@@ -91,30 +91,170 @@ export class BingService {
   }
 
   async getConnection(workspaceId, websiteId) {
-    return prisma.integrationConnection.findFirst({ where: { websiteId, workspaceId, integrationType: 'BING' } });
+    return prisma.integrationConnection.findFirst({
+      where: { websiteId, workspaceId, integrationType: 'BING' },
+      include: { bingAccount: true },
+    });
   }
 
-  /** Stored key for this website, if it has one. */
+  /** Key used by this website's connection: its Bing account, or a key saved before accounts existed. */
   async storedKey(workspaceId, websiteId) {
     const conn = await this.getConnection(workspaceId, websiteId);
-    if (!conn?.credentialsEnc) return null;
+    const enc = conn?.bingAccount?.apiKeyEnc || conn?.credentialsEnc;
+    if (!enc) return null;
     try {
-      return decrypt(conn.credentialsEnc);
+      return decrypt(enc);
     } catch {
       return null;
     }
   }
 
+  // ─── Bing accounts (one API key, reused by any number of websites) ─────────
+
   /**
-   * Sites the API key can access. With no key given, uses the website's stored
-   * key (for changing site later). Sorted with the website's own domain first.
+   * Turn keys saved per website (before Bing accounts existed) into named
+   * accounts, so they show in the account list and can be reused.
    */
-  async listSites(workspaceId, websiteId, apiKey) {
-    const website = await this.verifyWebsite(workspaceId, websiteId);
-    const key = (apiKey || '').trim() || (await this.storedKey(workspaceId, websiteId));
+  async migrateLegacyKeys(workspaceId) {
+    const legacy = await prisma.integrationConnection.findMany({
+      where: { workspaceId, integrationType: 'BING', bingAccountId: null, credentialsEnc: { not: null } },
+      include: { website: { select: { domain: true } } },
+    });
+    for (const conn of legacy) {
+      const account = await prisma.bingAccount.create({
+        data: {
+          workspaceId,
+          name: `Bing · ${conn.website?.domain || conn.selectedProperty || 'account'}`,
+          apiKeyEnc: conn.credentialsEnc,
+          status: 'CONNECTED',
+          lastValidatedAt: conn.lastSyncAt,
+        },
+      });
+      await prisma.integrationConnection.update({ where: { id: conn.id }, data: { bingAccountId: account.id, credentialsEnc: null } });
+      logger.info(`[Bing] Moved the saved key of website ${conn.websiteId} into Bing account ${account.id}`);
+    }
+  }
+
+  async getAccount(workspaceId, accountId) {
+    const account = await prisma.bingAccount.findFirst({ where: { id: accountId, workspaceId } });
+    if (!account) throw new NotFoundError('Bing account not found in this workspace.');
+    return account;
+  }
+
+  async listAccounts(workspaceId) {
+    await this.migrateLegacyKeys(workspaceId);
+    const accounts = await prisma.bingAccount.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: 'asc' },
+      include: {
+        integrations: {
+          where: { status: { not: 'NOT_CONNECTED' } },
+          select: { websiteId: true, selectedProperty: true, status: true, website: { select: { name: true, domain: true } } },
+        },
+      },
+    });
+    return accounts.map((a) => ({
+      id: a.id,
+      name: a.name,
+      status: a.status,
+      siteCount: a.siteCount,
+      lastValidatedAt: a.lastValidatedAt,
+      lastError: a.lastError,
+      createdAt: a.createdAt,
+      websites: a.integrations.map((i) => ({ websiteId: i.websiteId, name: i.website?.name, domain: i.website?.domain, siteUrl: i.selectedProperty })),
+    }));
+  }
+
+  /** Add an API key as a named account (checked against Bing first). */
+  async createAccount(workspaceId, { name, apiKey }, user) {
+    const key = (apiKey || '').trim();
     if (!key) throw new BadRequestError('Enter your Bing Webmaster Tools API key.');
+    const sites = await callBing('GetUserSites', key);
+    const account = await prisma.bingAccount.create({
+      data: {
+        workspaceId,
+        name: (name || '').trim().slice(0, 255) || `Bing account ${new Date().toISOString().slice(0, 10)}`,
+        apiKeyEnc: encrypt(key),
+        status: 'CONNECTED',
+        siteCount: sites.length,
+        lastValidatedAt: new Date(),
+        createdById: user?.id || null,
+      },
+    });
+    await safeAuditLog({ workspaceId, userId: user?.id || null, action: 'integration.bing_account_added', entityType: 'BingAccount', entityId: account.id });
+    return { id: account.id, name: account.name, siteCount: sites.length };
+  }
+
+  /** Rename an account and/or replace its API key. */
+  async updateAccount(workspaceId, accountId, { name, apiKey }, user) {
+    await this.getAccount(workspaceId, accountId);
+    const data = {};
+    if (typeof name === 'string' && name.trim()) data.name = name.trim().slice(0, 255);
+    if (apiKey && apiKey.trim()) {
+      const sites = await callBing('GetUserSites', apiKey.trim());
+      Object.assign(data, { apiKeyEnc: encrypt(apiKey.trim()), siteCount: sites.length, lastValidatedAt: new Date(), status: 'CONNECTED', lastError: null });
+    }
+    if (!Object.keys(data).length) throw new BadRequestError('Nothing to change.');
+    const account = await prisma.bingAccount.update({ where: { id: accountId }, data });
+    await safeAuditLog({
+      workspaceId,
+      userId: user?.id || null,
+      action: 'integration.bing_account_updated',
+      entityType: 'BingAccount',
+      entityId: accountId,
+      metadata: { renamed: !!data.name, keyReplaced: !!data.apiKeyEnc },
+    });
+    return { id: account.id, name: account.name, siteCount: account.siteCount };
+  }
+
+  /** Remove an account; websites using it are disconnected (their data stays). */
+  async deleteAccount(workspaceId, accountId, user) {
+    await this.getAccount(workspaceId, accountId);
+    const using = await prisma.integrationConnection.findMany({ where: { bingAccountId: accountId }, select: { id: true, websiteId: true } });
+    for (const c of using) {
+      await prisma.integrationConnection.update({
+        where: { id: c.id },
+        data: { status: 'NOT_CONNECTED', bingAccountId: null, credentialsEnc: null, selectedProperty: null, selectedPropertyName: null },
+      });
+      await prisma.syncSchedule.updateMany({ where: { websiteId: c.websiteId, provider: 'BING' }, data: { enabled: false } });
+    }
+    await prisma.bingAccount.delete({ where: { id: accountId } });
+    await safeAuditLog({
+      workspaceId,
+      userId: user?.id || null,
+      action: 'integration.bing_account_removed',
+      entityType: 'BingAccount',
+      entityId: accountId,
+      metadata: { websitesDisconnected: using.length },
+    });
+    return { removed: true, websitesDisconnected: using.length };
+  }
+
+  /** Decrypted key for an account (server side only). */
+  async accountKey(workspaceId, accountId) {
+    const account = await this.getAccount(workspaceId, accountId);
+    try {
+      return decrypt(account.apiKeyEnc);
+    } catch {
+      throw new BadRequestError('The saved key for this Bing account is unreadable. Replace the key.');
+    }
+  }
+
+  // ─── Website connection ────────────────────────────────────────────────────
+
+  /**
+   * Sites a key can access, for a website's site picker: from a Bing account,
+   * a newly pasted key, or the website's current key. Website's domain first.
+   */
+  async listSites(workspaceId, websiteId, { accountId, apiKey } = {}) {
+    const website = await this.verifyWebsite(workspaceId, websiteId);
+    const key = accountId
+      ? await this.accountKey(workspaceId, accountId)
+      : (apiKey || '').trim() || (await this.storedKey(workspaceId, websiteId));
+    if (!key) throw new BadRequestError('Choose a Bing account or enter an API key.');
 
     const sites = await callBing('GetUserSites', key);
+    if (accountId) await prisma.bingAccount.update({ where: { id: accountId }, data: { siteCount: sites.length, lastValidatedAt: new Date() } }).catch(() => {});
     const domain = String(website.domain || '').replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '').toLowerCase();
     return {
       sites: sites
@@ -125,21 +265,32 @@ export class BingService {
     };
   }
 
-  /** Save the key (encrypted) and the chosen site for this website. */
-  async connect(workspaceId, websiteId, { apiKey, siteUrl }, user) {
+  /**
+   * Link a website to one of an account's sites. A new key can be given
+   * instead of accountId: it's saved as a new Bing account first.
+   */
+  async connect(workspaceId, websiteId, { accountId, apiKey, accountName, siteUrl }, user) {
     await this.verifyWebsite(workspaceId, websiteId);
     if (!siteUrl) throw new BadRequestError('Choose which Bing site to connect.');
-    const key = (apiKey || '').trim() || (await this.storedKey(workspaceId, websiteId));
-    if (!key) throw new BadRequestError('Enter your Bing Webmaster Tools API key.');
+    let useAccountId = accountId;
+    if (!useAccountId && apiKey) {
+      useAccountId = (await this.createAccount(workspaceId, { name: accountName, apiKey }, user)).id;
+    }
+    if (!useAccountId) {
+      const existing = await this.getConnection(workspaceId, websiteId);
+      useAccountId = existing?.bingAccountId || null;
+    }
+    if (!useAccountId) throw new BadRequestError('Choose a Bing account or enter an API key.');
 
     // Validates the key and that it can access the site
-    const { sites } = await this.listSites(workspaceId, websiteId, key);
+    const { sites } = await this.listSites(workspaceId, websiteId, { accountId: useAccountId });
     const match = sites.find((s) => normaliseSite(s.url) === normaliseSite(siteUrl));
-    if (!match) throw new BadRequestError(`${siteUrl} isn't one of the sites this API key can access in Bing Webmaster Tools.`);
+    if (!match) throw new BadRequestError(`${siteUrl} isn't one of the sites this Bing account can access.`);
 
     const data = {
       status: 'CONNECTED',
-      credentialsEnc: encrypt(key),
+      bingAccountId: useAccountId,
+      credentialsEnc: null,
       selectedProperty: match.url,
       selectedPropertyName: match.url,
       lastError: null,
@@ -170,7 +321,8 @@ export class BingService {
     if (!conn) throw new NotFoundError('Bing Webmaster Tools is not connected to this website.');
     await prisma.integrationConnection.update({
       where: { id: conn.id },
-      data: { status: 'NOT_CONNECTED', credentialsEnc: null, selectedProperty: null, selectedPropertyName: null },
+      // The Bing account itself stays, for other websites or reconnecting later
+      data: { status: 'NOT_CONNECTED', bingAccountId: null, credentialsEnc: null, selectedProperty: null, selectedPropertyName: null },
     });
     await prisma.syncSchedule.updateMany({ where: { websiteId, provider: 'BING' }, data: { enabled: false } });
     await safeAuditLog({
@@ -190,7 +342,7 @@ export class BingService {
       throw new NotFoundError('Bing Webmaster Tools is not connected to this website.');
     }
     const key = await this.storedKey(workspaceId, websiteId);
-    if (!key) throw new BadRequestError('The saved Bing API key is missing. Reconnect Bing for this website.');
+    if (!key) throw new BadRequestError('This website has no Bing account. Reconnect Bing and choose an account.');
     const siteUrl = conn.selectedProperty;
     const started = Date.now();
 
@@ -304,12 +456,14 @@ export class BingService {
   /** Connection summary for the website page. */
   async status(workspaceId, websiteId) {
     await this.verifyWebsite(workspaceId, websiteId);
+    await this.migrateLegacyKeys(workspaceId);
     const conn = await this.getConnection(workspaceId, websiteId);
     const range = await prisma.bingDailyMetric.aggregate({ where: { websiteId }, _min: { date: true }, _max: { date: true }, _count: true });
     return {
       connected: !!conn && conn.status !== 'NOT_CONNECTED' && !!conn.selectedProperty,
       status: conn?.status || 'NOT_CONNECTED',
       siteUrl: conn?.selectedProperty || null,
+      account: conn?.bingAccount ? { id: conn.bingAccount.id, name: conn.bingAccount.name } : null,
       lastSyncAt: conn?.lastSyncAt || null,
       lastSyncStatus: conn?.lastSyncStatus || null,
       lastError: conn?.lastError || null,

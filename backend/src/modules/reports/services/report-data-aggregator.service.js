@@ -132,12 +132,14 @@ export class ReportDataAggregatorService {
       GA4: website.integrations.find(i => (i.integrationType === 'GA4') && ['CONNECTED', 'SYNCING'].includes(i.status)),
       GSC: website.integrations.find(i => (i.integrationType === 'GSC' || i.integrationType === 'GOOGLE_SEARCH_CONSOLE') && ['CONNECTED', 'SYNCING'].includes(i.status)),
       CLARITY: website.integrations.find(i => (i.integrationType === 'CLARITY' || i.integrationType === 'MICROSOFT_CLARITY') && ['CONNECTED', 'SYNCING'].includes(i.status)),
+      BING: website.integrations.find(i => i.integrationType === 'BING' && ['CONNECTED', 'SYNCING'].includes(i.status)),
     };
 
     const dataFreshness = {
       GA4: integrationsStatus.GA4 ? { connected: true, lastSyncAt: integrationsStatus.GA4.lastSyncAt } : { connected: false, message: 'Google Analytics 4 not connected' },
       GSC: integrationsStatus.GSC ? { connected: true, lastSyncAt: integrationsStatus.GSC.lastSyncAt } : { connected: false, message: 'Google Search Console not connected' },
       CLARITY: integrationsStatus.CLARITY ? { connected: true, lastSyncAt: integrationsStatus.CLARITY.lastSyncAt } : { connected: false, message: 'Microsoft Clarity not connected' },
+      BING: integrationsStatus.BING ? { connected: true, lastSyncAt: integrationsStatus.BING.lastSyncAt } : { connected: false, message: 'Bing Webmaster Tools not connected' },
     };
 
     // 5. Query data components concurrently
