@@ -20,8 +20,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    // Allow the shareable Cloudflare tunnel link (npm run share) to reach the dev server
-    allowedHosts: ['.trycloudflare.com'],
+    // Allow the shareable tunnel links (npm run share / npm run share:ngrok) to reach the dev server
+    allowedHosts: ['.trycloudflare.com', '.ngrok-free.app', '.ngrok-free.dev', '.ngrok.app', '.ngrok.dev'],
     proxy: {
       '/api': {
         target: 'http://localhost:3001',

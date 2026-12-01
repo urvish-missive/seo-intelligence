@@ -56,7 +56,7 @@ const envSchema = z.object({
 
   // Rate limiting
   RATE_LIMIT_WINDOW_MS: z.string().default('900000').transform(Number),
-  RATE_LIMIT_MAX_REQUESTS: z.string().default('100').transform(Number),
+  RATE_LIMIT_MAX_REQUESTS: z.string().default('1000').transform(Number),
   AUTH_RATE_LIMIT_MAX: z.string().default('5').transform(Number),
 
   // Logging
