@@ -238,6 +238,13 @@ export const analyticsApi = baseApi.injectEndpoints({
       providesTags: ['WebsiteAnalytics'],
     }),
 
+    // Insights page detail: one page month by month
+    getInsightsPageMonthly: builder.query({
+      query: ({ workspaceId, websiteId, path, startDate, endDate }) =>
+        `/workspaces/${workspaceId}/websites/${websiteId}/analytics/insights/page-monthly${buildQs({ startDate, endDate, path })}`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
+
     // Clarity history: bulk upload of monthly dashboard CSV downloads
     previewClarityCsv: builder.mutation({
       query: ({ workspaceId, websiteId, files }) => ({
@@ -300,6 +307,7 @@ export const {
   useGetChartCatalogueQuery,
   useGetMonthlyChartQuery,
   useGetInsightsQuery,
+  useGetInsightsPageMonthlyQuery,
   usePreviewClarityCsvMutation,
   useImportClarityCsvMutation,
   useGetClarityCsvImportsQuery,

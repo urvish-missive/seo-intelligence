@@ -266,6 +266,16 @@ export class AnalyticsController {
   getInsightsChannels = insightsHandler('getChannels');
   getInsightsPages = insightsHandler('getPages');
 
+  async getInsightsPageMonthly(req, res, next) {
+    try {
+      const { workspaceId, websiteId } = req.params;
+      const data = await insightsService.getPageMonthly(workspaceId, websiteId, readDateRange(req.query), req.query.path);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   async getAgencyOverview(req, res, next) {
     try {
       const { workspaceId } = req.params;

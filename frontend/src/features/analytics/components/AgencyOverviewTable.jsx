@@ -39,7 +39,7 @@ export default function AgencyOverviewTable({ workspaceId, filterClientId }) {
   const [search, setSearch] = useState('');
   const [dateRange, setDateRange] = useState(() => getInitialDateRange());
 
-  const { data: agencyData, isLoading, isFetching } = useGetAgencyOverviewQuery(
+  const { data: agencyData, isLoading, isFetching, isError, error, refetch } = useGetAgencyOverviewQuery(
     { workspaceId, startDate: dateRange.startDate, endDate: dateRange.endDate },
     { skip: !workspaceId || !dateRange.startDate }
   );
@@ -220,6 +220,22 @@ export default function AgencyOverviewTable({ workspaceId, filterClientId }) {
                 <tr>
                   <td colSpan={9} className="px-4 py-10 text-center text-surface-400">
                     Loading portfolio websites…
+                  </td>
+                </tr>
+              ) : isError ? (
+                <tr>
+                  <td colSpan={9} className="px-4 py-10 text-center text-rose-600">
+                    Could not load portfolio data
+                    {error?.status ? ` (HTTP ${error.status})` : ''}: {error?.data?.message || error?.error || 'Unknown error'}.{' '}
+                    <button type="button" onClick={refetch} className="underline font-semibold">
+                      Retry
+                    </button>
+                  </td>
+                </tr>
+              ) : !workspaceId ? (
+                <tr>
+                  <td colSpan={9} className="px-4 py-10 text-center text-surface-400">
+                    No workspace selected, so there is nothing to load.
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (

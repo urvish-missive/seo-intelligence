@@ -38,6 +38,7 @@ import {
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
 import { useGetWebsitesQuery } from '../../features/websites/websitesApi.js';
 import { useGetInsightsQuery } from '../../features/analytics/analyticsApi.js';
+import PageDetailModal from '../../features/analytics/components/PageDetailModal.jsx';
 
 const STORAGE_KEY = 'missive.insights.filters';
 const PALETTE = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#64748b', '#ef4444', '#84cc16', '#a855f7', '#14b8a6'];
@@ -646,7 +647,8 @@ const PAGE_COLUMNS = [
   { key: 'clarityScroll', label: 'Scroll depth', fmt: pct, src: 'Clarity' },
 ];
 
-function PagesSection({ query }) {
+function PagesSection({ query, args, periodLabel }) {
+  const [open, setOpen] = useState(null); // { page, metric }
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState({ key: 'sessions', dir: 'desc' });
   const [limit, setLimit] = useState(50);
@@ -656,7 +658,7 @@ function PagesSection({ query }) {
       id="pages"
       icon={Search}
       title="Page performance"
-      subtitle="Search (GSC), on-site behaviour (GA4) and Clarity side by side, matched by page path."
+      subtitle="Search (GSC), on-site behaviour (GA4) and Clarity side by side, matched by page path. Click a page to see it month by month."
       right={
         <input
           className="input w-56"
@@ -710,9 +712,23 @@ function PagesSection({ query }) {
                   </thead>
                   <tbody className="divide-y divide-surface-100">
                     {rows.slice(0, limit).map((p) => (
-                      <tr key={p.path} className="hover:bg-surface-50/60">
-                        <td className="px-3 py-2 text-surface-800 max-w-[280px] truncate sticky left-0 bg-white" title={p.path}>
-                          {p.path}
+                      <tr
+                        key={p.path}
+                        className="group cursor-pointer hover:bg-brand-50/40"
+                        onClick={() => setOpen({ page: p, metric: sort.key })}
+                      >
+                        <td className="px-3 py-2 max-w-[280px] truncate sticky left-0 bg-white group-hover:bg-brand-50">
+                          <button
+                            type="button"
+                            title={`${p.path}: click to see it month by month`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOpen({ page: p, metric: sort.key });
+                            }}
+                            className="cursor-pointer text-left font-medium text-brand-700 hover:text-brand-800 hover:underline underline-offset-2 truncate max-w-full align-bottom"
+                          >
+                            {p.path}
+                          </button>
                           {p.issues.length > 0 && (
                             <span className="ml-1.5 text-2xs text-amber-600" title={p.issues.map((i) => i.label).join(', ')}>
                               ● {p.issues.length}
@@ -725,14 +741,29 @@ function PagesSection({ query }) {
                             (c.key === 'scroll90Rate' && v !== null && p.views >= 30 && v < d.siteAverages.scroll90Rate * 0.6) ||
                             (c.key === 'engagementRate' && v !== null && p.sessions >= 30 && v < d.siteAverages.engagementRate * 0.7);
                           return (
-                            <td key={c.key} className={`px-3 py-2 text-right tabular-nums whitespace-nowrap ${warn ? 'text-rose-600 font-medium' : ''}`}>
+                            <td
+                              key={c.key}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpen({ page: p, metric: c.key });
+                              }}
+                              title={`${c.label} by month`}
+                              className={`px-3 py-2 text-right tabular-nums whitespace-nowrap cursor-pointer hover:bg-brand-100/60 hover:text-brand-800 ${warn ? 'text-rose-600 font-medium' : ''}`}
+                            >
                               {c.fmt(v)}
                             </td>
                           );
                         })}
                         <td className="px-3 py-2 text-right">
                           {p.heatmapUrl && (
-                            <a href={p.heatmapUrl} target="_blank" rel="noreferrer" title="Open Clarity heatmap" className="text-surface-400 hover:text-brand-600">
+                            <a
+                              href={p.heatmapUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Open Clarity heatmap"
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-surface-400 hover:text-brand-600"
+                            >
                               <Flame className="w-4 h-4" />
                             </a>
                           )}
@@ -751,6 +782,17 @@ function PagesSection({ query }) {
           );
         }}
       </QueryState>
+      <PageDetailModal
+        key={open?.page?.path || 'none'}
+        page={open?.page}
+        initialMetric={open?.metric}
+        onClose={() => setOpen(null)}
+        workspaceId={args.workspaceId}
+        websiteId={args.websiteId}
+        startDate={args.startDate}
+        endDate={args.endDate}
+        periodLabel={periodLabel}
+      />
     </SectionCard>
   );
 }
@@ -834,7 +876,7 @@ export default function InsightsPage() {
           <AiSection args={args} />
           <ChannelsSection args={args} />
           <AttentionSection query={pagesQuery} />
-          <PagesSection query={pagesQuery} />
+          <PagesSection query={pagesQuery} args={args} periodLabel={PERIODS.find((p) => p.id === period)?.label} />
         </>
       )}
     </div>

@@ -671,6 +671,150 @@ export class InsightsService {
     };
   }
 
+  // ─── One page, month by month (page detail modal) ───────────────────────
+
+  async getPageMonthly(workspaceId, websiteId, range, rawPath) {
+    const ctx = await this.resolveContext(workspaceId, websiteId, range);
+    const { startDate, endDate } = ctx;
+    const path = normalisePath(rawPath);
+    if (!path) throw new BadRequestError('path is required, e.g. /services/seo');
+
+    // Months in the range, so months without data still show as 0
+    const months = new Map();
+    const blank = (month) => ({
+      month,
+      impressions: 0, clicks: 0, posSum: 0, posImp: 0,
+      bingImpressions: 0, bingClicks: 0,
+      views: 0, sessions: 0, engagedSessions: 0, engagementSec: 0, users: 0, keyEvents: 0, scroll90: 0, aiSessions: 0,
+      claritySessions: 0, clarityScrollW: 0, clarityTimeW: 0, rageClicks: 0, deadClicks: 0, quickBacks: 0,
+    });
+    for (let d = new Date(`${startDate.slice(0, 7)}-01T00:00:00`); ymd(d).slice(0, 7) <= endDate.slice(0, 7); d.setMonth(d.getMonth() + 1)) {
+      const ym = ymd(d).slice(0, 7);
+      months.set(ym, blank(ym));
+    }
+    const m = (date) => months.get(date.slice(0, 7));
+
+    // GA4 page paths may carry a trailing slash or query string
+    const escaped = path === '/' ? '' : path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pathRegex = `^${escaped}/?(\\?.*)?$`;
+    const pageFilter = (field) => ({ filter: { fieldName: field, stringFilter: { matchType: 'FULL_REGEXP', value: pathRegex, caseSensitive: false } } });
+    const and = (...exprs) => ({ andGroup: { expressions: exprs } });
+    const aiSource = { filter: { fieldName: 'sessionSource', stringFilter: { matchType: 'PARTIAL_REGEXP', value: AI_SOURCE_REGEX, caseSensitive: false } } };
+    const scrollEvent = { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'scroll' } } };
+
+    // Stored URLs are full URLs: narrow in SQL, then match exactly after normalising
+    const urlWhere = {
+      websiteId,
+      date: { gte: startDate, lte: endDate },
+      OR: [{ page: { endsWith: path } }, { page: { endsWith: `${path}/` } }, { page: { contains: `${path}?` } }],
+    };
+    const settle = (p) => p.then((v) => ({ ok: true, v })).catch((e) => ({ ok: false, e }));
+
+    const [ga4Main, ga4Scroll, ga4Ai, gscRows, bingRows, clarityRows] = await Promise.all([
+      settle(this.ga4(workspaceId, websiteId, startDate, endDate, {
+        dimensions: ['yearMonth'],
+        metrics: ['screenPageViews', 'sessions', 'engagedSessions', 'userEngagementDuration', 'totalUsers', 'keyEvents'],
+        filter: pageFilter('pagePath'),
+      })),
+      settle(this.ga4(workspaceId, websiteId, startDate, endDate, {
+        dimensions: ['yearMonth'],
+        metrics: ['eventCount'],
+        filter: and(pageFilter('pagePath'), scrollEvent),
+      })),
+      settle(this.ga4(workspaceId, websiteId, startDate, endDate, {
+        dimensions: ['yearMonth'],
+        metrics: ['sessions'],
+        filter: and(pageFilter('landingPage'), aiSource),
+      })),
+      prisma.gSCPageMetric.findMany({ where: urlWhere, select: { date: true, page: true, clicks: true, impressions: true, avgPosition: true } }),
+      prisma.bingPageMetric.findMany({ where: urlWhere, select: { date: true, page: true, clicks: true, impressions: true } }),
+      prisma.clarityPageMetric.findMany({
+        where: urlWhere,
+        select: { date: true, page: true, sessions: true, avgScrollDepth: true, avgTimeOnPageSec: true, rageClicks: true, deadClicks: true, quickBacks: true },
+      }),
+    ]);
+
+    const ga4Error = [ga4Main, ga4Scroll, ga4Ai].find((r) => !r.ok)?.e?.message || null;
+    if (ga4Main.ok) {
+      for (const r of ga4Main.v) {
+        const row = months.get(ymFromGA4(r.yearMonth));
+        if (!row) continue;
+        row.views += r.screenPageViews;
+        row.sessions += r.sessions;
+        row.engagedSessions += r.engagedSessions;
+        row.engagementSec += r.userEngagementDuration;
+        row.users += r.totalUsers;
+        row.keyEvents += r.keyEvents;
+      }
+    }
+    if (ga4Scroll.ok) for (const r of ga4Scroll.v) { const row = months.get(ymFromGA4(r.yearMonth)); if (row) row.scroll90 += r.eventCount; }
+    if (ga4Ai.ok) for (const r of ga4Ai.v) { const row = months.get(ymFromGA4(r.yearMonth)); if (row) row.aiSessions += r.sessions; }
+
+    for (const r of gscRows) {
+      if (normalisePath(r.page) !== path) continue;
+      const row = m(r.date);
+      if (!row) continue;
+      row.impressions += r.impressions;
+      row.clicks += r.clicks;
+      row.posSum += r.avgPosition * r.impressions;
+      row.posImp += r.impressions;
+    }
+    for (const r of bingRows) {
+      if (normalisePath(r.page) !== path) continue;
+      const row = m(r.date);
+      if (!row) continue;
+      row.bingImpressions += r.impressions;
+      row.bingClicks += r.clicks;
+    }
+    for (const r of clarityRows) {
+      if (normalisePath(r.page) !== path) continue;
+      const row = m(r.date);
+      if (!row) continue;
+      row.claritySessions += r.sessions;
+      row.clarityScrollW += r.avgScrollDepth * r.sessions;
+      row.clarityTimeW += r.avgTimeOnPageSec * r.sessions;
+      row.rageClicks += r.rageClicks;
+      row.deadClicks += r.deadClicks;
+      row.quickBacks += r.quickBacks;
+    }
+
+    const shape = (r) => ({
+      impressions: r.impressions,
+      clicks: r.clicks,
+      ctr: r.impressions ? round((r.clicks / r.impressions) * 100, 2) : null,
+      position: r.posImp ? round(r.posSum / r.posImp, 1) : null,
+      bingImpressions: r.bingImpressions,
+      bingClicks: r.bingClicks,
+      views: r.views,
+      sessions: r.sessions,
+      users: r.users,
+      engagementRate: r.sessions ? round((r.engagedSessions / r.sessions) * 100, 1) : null,
+      avgEngagementSec: r.users ? round(r.engagementSec / r.users, 0) : null,
+      scroll90Rate: r.views ? round(Math.min(100, (r.scroll90 / r.views) * 100), 1) : null,
+      keyEvents: r.keyEvents,
+      aiSessions: r.aiSessions,
+      claritySessions: r.claritySessions,
+      clarityScroll: r.claritySessions && r.clarityScrollW > 0 ? round(r.clarityScrollW / r.claritySessions, 1) : null,
+      clarityTime: r.claritySessions && r.clarityTimeW > 0 ? round(r.clarityTimeW / r.claritySessions, 0) : null,
+      rageClicks: r.rageClicks,
+      deadClicks: r.deadClicks,
+    });
+
+    const list = [...months.values()];
+    const total = list.reduce((a, r) => {
+      for (const k of Object.keys(a)) if (k !== 'month') a[k] += r[k];
+      return a;
+    }, blank('total'));
+
+    return {
+      ...ctx,
+      path,
+      ga4Error,
+      monthly: list.map((r) => ({ month: r.month, ...shape(r) })),
+      totals: shape(total),
+    };
+  }
+
   siteAverages(rows) {
     const tot = rows.reduce(
       (a, r) => {

@@ -110,6 +110,7 @@ for (const [path, handler] of [
   ['ai-visitors', 'getInsightsAiVisitors'],
   ['channels', 'getInsightsChannels'],
   ['pages', 'getInsightsPages'],
+  ['page-monthly', 'getInsightsPageMonthly'],
 ]) {
   router.get(
     `/workspaces/:workspaceId/websites/:websiteId/analytics/insights/${path}`,
