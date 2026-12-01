@@ -20,6 +20,7 @@ import {
 } from '../../features/reports/reportsApi.js';
 import { useGetClientsQuery } from '../../features/clients/clientsApi.js';
 import { useGetWebsitesQuery } from '../../features/websites/websitesApi.js';
+import { selectActiveClientId } from '../../features/clients/clientFilterSlice.js';
 import {
   FileText,
   Download,
@@ -53,7 +54,13 @@ export default function ReportsPage() {
 
   // Report Builder State
   const [selectedTemplate, setSelectedTemplate] = useState('MONTHLY_SEO');
-  const [selectedClient, setSelectedClient] = useState('');
+  // Starts on, and follows, the client picked in the header
+  const headerClientId = useSelector(selectActiveClientId);
+  const [selectedClient, setSelectedClient] = useState(headerClientId);
+  React.useEffect(() => {
+    setSelectedClient(headerClientId);
+    setSelectedWebsite('');
+  }, [headerClientId]);
   const [selectedWebsite, setSelectedWebsite] = useState('');
   const [periodPreset, setPeriodPreset] = useState('last_30_days');
   const [startDate, setStartDate] = useState(() => {

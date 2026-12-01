@@ -13,6 +13,7 @@ import {
   useDeleteWebsiteMutation,
 } from '../../features/websites/websitesApi.js';
 import { useGetClientsQuery } from '../../features/clients/clientsApi.js';
+import { selectActiveClientId } from '../../features/clients/clientFilterSlice.js';
 import Modal from '../../components/common/Modal.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
@@ -63,7 +64,12 @@ export default function WebsitesPage() {
   const permissions = useSelector(selectUserPermissions);
 
   const [search, setSearch] = useState('');
-  const [selectedClientFilter, setSelectedClientFilter] = useState(preselectedClientId);
+  // A ?clientId= link wins; otherwise follow the client picked in the header
+  const headerClientId = useSelector(selectActiveClientId);
+  const [selectedClientFilter, setSelectedClientFilter] = useState(preselectedClientId || headerClientId);
+  React.useEffect(() => {
+    if (!preselectedClientId) setSelectedClientFilter(headerClientId);
+  }, [headerClientId, preselectedClientId]);
   const [statusFilter, setStatusFilter] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
 

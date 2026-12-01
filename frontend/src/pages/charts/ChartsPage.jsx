@@ -21,7 +21,7 @@ import {
 import { BarChart4, Info, AlertTriangle, ArrowUpRight, ArrowDownRight, Minus, Download, Loader2, Upload, Plus, X } from 'lucide-react';
 import ClarityCsvImportModal from '../../features/integrations/components/ClarityCsvImportModal.jsx';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
-import { useGetWebsitesQuery } from '../../features/websites/websitesApi.js';
+import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import { useGetChartCatalogueQuery, useGetMonthlyChartQuery } from '../../features/analytics/analyticsApi.js';
 
 const STORAGE_KEY = 'missive.charts.filters';
@@ -258,8 +258,8 @@ export default function ChartsPage() {
   const [customFrom, setCustomFrom] = useState(savedCustomOk ? saved.customFrom : rangeFor('12m').startDate.slice(0, 7));
   const [customTo, setCustomTo] = useState(savedCustomOk ? saved.customTo : rangeFor('12m').endDate.slice(0, 7));
 
-  const { data: websitesData, isLoading: websitesLoading } = useGetWebsitesQuery({ workspaceId }, { skip: !workspaceId });
-  const websites = websitesData?.data || [];
+  // Websites of the client picked in the header (or all clients)
+  const { websites, isLoading: websitesLoading } = useClientWebsites(workspaceId);
   const { data: catalogueData } = useGetChartCatalogueQuery(workspaceId, { skip: !workspaceId });
   const catalogue = catalogueData?.data;
 

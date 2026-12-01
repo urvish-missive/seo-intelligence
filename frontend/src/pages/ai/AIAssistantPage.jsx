@@ -6,7 +6,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
 import { selectActiveWorkspace, selectUserPermissions, setCredentials } from '../../features/auth/authSlice.js';
 import { API_BASE_URL } from '../../features/api/baseApi.js';
-import { useGetWebsitesQuery } from '../../features/websites/websitesApi.js';
+import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import {
   aiApi,
   useGetAiHealthQuery,
@@ -92,8 +92,12 @@ export default function AIAssistantPage() {
   const health = healthRes?.data;
 
   // 2. Websites for the selector
-  const { data: websitesRes } = useGetWebsitesQuery({ workspaceId }, { skip: !workspaceId });
-  const websites = websitesRes?.data || [];
+  // Websites of the client picked in the header (or all clients)
+  const { websites, isSuccess: websitesLoaded } = useClientWebsites(workspaceId);
+  // Switching client in the header: drop a website that isn't theirs
+  useEffect(() => {
+    if (websitesLoaded && selectedWebsiteId && !websites.some((w) => w.id === selectedWebsiteId)) setSelectedWebsiteId('');
+  }, [websitesLoaded, websites, selectedWebsiteId]);
 
   // 3. Conversations (filtered by the selected website)
   const {

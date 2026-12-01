@@ -20,11 +20,20 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Allow the shareable Cloudflare tunnel link (npm run share) to reach the dev server
+    allowedHosts: ['.trycloudflare.com'],
     proxy: {
       '/api': {
         target: 'http://localhost:3001',
         changeOrigin: true,
         secure: false,
+        // Requests arrive same-origin through this proxy; present them to the
+        // backend as the local frontend so CORS accepts them from a tunnel link too
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq) => {
+            if (proxyReq.getHeader('origin')) proxyReq.setHeader('origin', 'http://localhost:5173');
+          });
+        },
       },
     },
   },

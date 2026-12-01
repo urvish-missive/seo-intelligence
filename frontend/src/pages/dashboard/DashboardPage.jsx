@@ -19,10 +19,12 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import AgencyOverviewTable from '../../features/analytics/components/AgencyOverviewTable.jsx';
+import { selectActiveClientId } from '../../features/clients/clientFilterSlice.js';
 
 export default function DashboardPage() {
   const user = useSelector(selectCurrentUser);
   const workspace = useSelector(selectActiveWorkspace);
+  const activeClientId = useSelector(selectActiveClientId);
   const role = useSelector(selectCurrentRole);
 
   const { data: statsData, isLoading } = useGetWorkspaceStatsQuery(workspace?.id, {
@@ -135,7 +137,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Multi-Client & Multi-Website SEO Intelligence Overview */}
-      <AgencyOverviewTable workspaceId={workspace?.id} />
+      <AgencyOverviewTable workspaceId={workspace?.id} filterClientId={activeClientId || undefined} />
 
       {/* Progress & Implementation Roadmap */}
       <div className="card">

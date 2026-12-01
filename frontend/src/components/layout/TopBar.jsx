@@ -1,6 +1,9 @@
 // frontend/src/components/layout/TopBar.jsx
 import React, { useState, useRef, useEffect } from 'react';
-import { useSelector } from 'react-redux';
+import { useSelector, useDispatch } from 'react-redux';
+import { useGetClientsQuery } from '../../features/clients/clientsApi.js';
+import { useGetWebsitesQuery } from '../../features/websites/websitesApi.js';
+import { selectActiveClientId, setActiveClient } from '../../features/clients/clientFilterSlice.js';
 import {
   selectCurrentUser,
   selectActiveWorkspace,
@@ -9,7 +12,76 @@ import {
 } from '../../features/auth/authSlice.js';
 import { useSwitchWorkspaceMutation } from '../../features/workspace/workspaceApi.js';
 import { useLogoutMutation } from '../../features/auth/authApi.js';
-import { ChevronDown, Building, LogOut, Shield, Check, Menu, X } from 'lucide-react';
+import { ChevronDown, Building, LogOut, Shield, Check, Menu, X, Users } from 'lucide-react';
+
+/** Header client switcher: "All clients" or one client; pages follow it. */
+function ClientSwitcher({ workspaceId }) {
+  const dispatch = useDispatch();
+  const activeClientId = useSelector(selectActiveClientId);
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const { data: clientsData } = useGetClientsQuery({ workspaceId, limit: 100 }, { skip: !workspaceId });
+  const { data: websitesData } = useGetWebsitesQuery({ workspaceId }, { skip: !workspaceId });
+  const clients = (clientsData?.data || []).filter((c) => c.status !== 'ARCHIVED');
+  const websites = websitesData?.data || [];
+  const siteCount = (clientId) => websites.filter((w) => !clientId || w.clientId === clientId).length;
+  const active = clients.find((c) => c.id === activeClientId);
+
+  useEffect(() => {
+    const close = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false);
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, []);
+
+  // A remembered client that was deleted or archived: fall back to all clients
+  useEffect(() => {
+    if (clientsData && activeClientId && !active) dispatch(setActiveClient({ workspaceId, clientId: '' }));
+  }, [clientsData, activeClientId, active, workspaceId, dispatch]);
+
+  const pick = (clientId) => {
+    dispatch(setActiveClient({ workspaceId, clientId }));
+    setOpen(false);
+  };
+
+  if (!workspaceId) return null;
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-lg border text-xs sm:text-sm font-medium transition-colors max-w-[150px] sm:max-w-xs ${
+          active ? 'border-brand-300 bg-brand-50 text-brand-800 hover:bg-brand-100' : 'border-surface-200 text-surface-800 hover:border-surface-300 hover:bg-surface-50'
+        }`}
+        title="Show data for one client or all clients"
+      >
+        <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-brand-600 flex-shrink-0" />
+        <span className="truncate">{active ? active.name : 'All clients'}</span>
+        <ChevronDown className="w-3.5 h-3.5 text-surface-400 flex-shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute left-0 mt-1.5 w-64 rounded-lg bg-white border border-surface-200 shadow-dropdown py-1.5 z-30 max-h-[70vh] overflow-y-auto">
+          <div className="px-3 py-1.5 text-2xs font-semibold text-surface-400 uppercase tracking-wider">Clients ({clients.length})</div>
+          {[{ id: '', name: 'All clients' }, ...clients].map((c) => (
+            <button
+              key={c.id || 'all'}
+              type="button"
+              onClick={() => pick(c.id)}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-sm text-left hover:bg-surface-50 text-surface-800 transition-colors"
+            >
+              <div className="min-w-0">
+                <div className={`truncate ${c.id ? 'font-medium' : 'font-semibold'}`}>{c.name}</div>
+                <div className="text-xs text-surface-400">
+                  {siteCount(c.id)} website{siteCount(c.id) === 1 ? '' : 's'}
+                </div>
+              </div>
+              {(c.id || '') === activeClientId && <Check className="w-4 h-4 text-brand-600 flex-shrink-0" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function TopBar({ onToggleMobileMenu, isMobileMenuOpen }) {
   const user = useSelector(selectCurrentUser);
@@ -99,6 +171,8 @@ export default function TopBar({ onToggleMobileMenu, isMobileMenuOpen }) {
             </div>
           )}
         </div>
+
+        <ClientSwitcher workspaceId={activeWorkspace?.id} />
       </div>
 
       {/* Right: User Profile & Actions */}

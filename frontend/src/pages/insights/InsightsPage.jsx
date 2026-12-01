@@ -36,7 +36,7 @@ import {
   Flame,
 } from 'lucide-react';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
-import { useGetWebsitesQuery } from '../../features/websites/websitesApi.js';
+import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import { useGetInsightsQuery } from '../../features/analytics/analyticsApi.js';
 import PageDetailModal from '../../features/analytics/components/PageDetailModal.jsx';
 
@@ -806,8 +806,8 @@ export default function InsightsPage() {
   const [websiteId, setWebsiteId] = useState(saved.websiteId || '');
   const [period, setPeriod] = useState(saved.period || '12m');
 
-  const { data: websitesData } = useGetWebsitesQuery({ workspaceId }, { skip: !workspaceId });
-  const websites = websitesData?.data || [];
+  // Websites of the client picked in the header (or all clients)
+  const { websites } = useClientWebsites(workspaceId);
 
   useEffect(() => {
     if (websites.length && !websites.some((w) => w.id === websiteId)) setWebsiteId(websites[0].id);
