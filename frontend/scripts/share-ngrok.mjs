@@ -42,13 +42,34 @@ if (!domain) {
   process.exit(1);
 }
 
+// Warn if the dev server isn't up: the link would only show ngrok's error page
+const devUp = await fetch('http://localhost:5173/', { signal: AbortSignal.timeout(3000) })
+  .then(() => true)
+  .catch(() => false);
+if (!devUp) {
+  console.warn(
+    '\n  ! The frontend dev server is not running on http://localhost:5173.\n' +
+      '    Start it in another terminal with:  npm run dev\n' +
+      '    (and the backend with npm run dev in the backend folder), or visitors will see an ngrok error page.\n'
+  );
+}
+
 console.log('Keep `npm run dev` running in another terminal. Press Ctrl + C to stop sharing.');
 console.log(`\n  Your live link:  https://${domain}\n`);
 
 const child = spawn(bin, ['http', '5173', `--url=${domain}`, '--log=stdout', '--log-level=warn'], { stdio: ['ignore', 'pipe', 'pipe'] });
+let shownBusy = false;
 const show = (chunk) => {
   const text = chunk.toString();
-  if (/ERR_NGROK_4018|authtoken/i.test(text)) {
+  if (/ERR_NGROK_334/.test(text)) {
+    if (!shownBusy) {
+      shownBusy = true;
+      console.error(
+        `\nThe link is already running somewhere else (another terminal, or a Claude session), so it is already live:\n  https://${domain}\n` +
+          'To run it from here instead, stop the other one first (Ctrl + C in that terminal), then run npm run share:ngrok again.'
+      );
+    }
+  } else if (/ERR_NGROK_4018|ERR_NGROK_105|authtoken/i.test(text)) {
     console.error('ngrok needs your authtoken first. Run:\n  ngrok config add-authtoken <your token from https://dashboard.ngrok.com/get-started/your-authtoken>');
   } else if (/lvl=(eror|crit|warn)|ERR_NGROK/i.test(text)) {
     process.stderr.write(text);

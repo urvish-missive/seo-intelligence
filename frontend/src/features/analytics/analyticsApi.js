@@ -281,9 +281,9 @@ export const analyticsApi = baseApi.injectEndpoints({
 
     // Charts page: month-by-month series for one source + metric
     getMonthlyChart: builder.query({
-      query: ({ workspaceId, websiteId, source, metric, segment, segmentValue, startDate, endDate }) =>
+      query: ({ workspaceId, websiteId, source, metric, segment, segmentValue, traffic, startDate, endDate }) =>
         `/workspaces/${workspaceId}/websites/${websiteId}/analytics/charts/monthly${buildQs({
-          source, metric, segment, segmentValue, startDate, endDate,
+          source, metric, segment, segmentValue, traffic, startDate, endDate,
         })}`,
       providesTags: ['WebsiteAnalytics'],
     }),

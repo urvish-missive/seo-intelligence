@@ -53,7 +53,7 @@ function seriesLabel(meta) {
       ? meta.segmentValue.toUpperCase()
       : meta.segmentValue
     : null;
-  return [SOURCE_SHORT[meta.source], meta.metricLabel, value].filter(Boolean).join(' · ');
+  return [SOURCE_SHORT[meta.source], meta.metricLabel, value, meta.trafficLabel].filter(Boolean).join(' · ');
 }
 
 const SEGMENT_ALL_LABELS = {
@@ -246,6 +246,8 @@ export default function ChartsPage() {
   const [source, setSource] = useState(saved.source || 'ga4');
   const [segment, setSegment] = useState(saved.segment || 'none');
   const [segmentValue, setSegmentValue] = useState('');
+  // GA4 "All traffic" narrowed to one channel/source ('' = all traffic)
+  const [traffic, setTraffic] = useState(saved.traffic || '');
   const [metric, setMetric] = useState(saved.metric || 'totalUsers');
   const [preset, setPreset] = useState(saved.preset || '12m');
   const [clarityImportOpen, setClarityImportOpen] = useState(false);
@@ -283,9 +285,9 @@ export default function ChartsPage() {
   useEffect(() => {
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ websiteId, mode, source, segment, metric, preset, customFrom, customTo, compareSeries })
+      JSON.stringify({ websiteId, mode, source, segment, metric, traffic, preset, customFrom, customTo, compareSeries })
     );
-  }, [websiteId, mode, source, segment, metric, preset, customFrom, customTo, compareSeries]);
+  }, [websiteId, mode, source, segment, metric, traffic, preset, customFrom, customTo, compareSeries]);
 
   /** Change one compare series, keeping its segment and metric valid for its source. */
   const updateSeries = (index, patch) =>
@@ -298,6 +300,7 @@ export default function ChartsPage() {
         const mets = segs[next.segment] || {};
         if (!mets[next.metric]) next.metric = Object.keys(mets)[0] || next.metric;
         if (patch.source || patch.segment) next.segmentValue = patch.segmentValue ?? '';
+        if (!(catalogue?.[next.source]?.trafficFilters || []).length || next.segment !== 'none') next.traffic = '';
         return next;
       })
     );
@@ -339,16 +342,19 @@ export default function ChartsPage() {
 
   const metricValid = !!metrics[metric];
   const skipSingle = !workspaceId || !websiteId || !metricValid || mode !== 'single';
+  const trafficFilters = catalogue?.[source]?.trafficFilters || [];
+  const trafficActive = segment === 'none' && trafficFilters.length > 0 && !!traffic;
 
   const single = useGetMonthlyChartQuery(
-    { workspaceId, websiteId, source, metric, segment, segmentValue, startDate, endDate },
+    { workspaceId, websiteId, source, metric, segment, segmentValue, traffic: trafficActive ? traffic : undefined, startDate, endDate },
     { skip: skipSingle }
   );
 
   // One query per compare series (hooks can't be created in a loop, so a fixed 3)
   const seriesArgs = (i) => {
     const s = compareSeries[i];
-    return s ? { workspaceId, websiteId, source: s.source, metric: s.metric, segment: s.segment, segmentValue: s.segmentValue, startDate, endDate } : {};
+    const sTraffic = s && s.segment === 'none' && (catalogue?.[s.source]?.trafficFilters || []).length ? s.traffic || undefined : undefined;
+    return s ? { workspaceId, websiteId, source: s.source, metric: s.metric, segment: s.segment, segmentValue: s.segmentValue, traffic: sTraffic, startDate, endDate } : {};
   };
   const seriesSkip = (i) => {
     const s = compareSeries[i];
@@ -587,6 +593,17 @@ export default function ChartsPage() {
                 ))}
               </Select>
 
+              {segment === 'none' && trafficFilters.length > 0 && (
+                <Select label="Traffic" value={traffic} onChange={setTraffic}>
+                  <option value="">All traffic</option>
+                  {trafficFilters.map((t) => (
+                    <option key={t.id} value={t.id} title={t.help || undefined}>
+                      {t.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+
               {segment !== 'none' && (
                 <Select label={SEGMENT_LABELS[segment]} value={segmentValue} onChange={setSegmentValue}>
                   <option value="">{SEGMENT_ALL_LABELS[segment] || 'All'}</option>
@@ -689,6 +706,16 @@ export default function ChartsPage() {
                         </option>
                       ))}
                     </Select>
+                    {s.segment === 'none' && (catalogue?.[s.source]?.trafficFilters || []).length > 0 && (
+                      <Select label="Traffic" value={s.traffic || ''} onChange={(v) => updateSeries(i, { traffic: v })}>
+                        <option value="">All traffic</option>
+                        {catalogue[s.source].trafficFilters.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
                     {s.segment !== 'none' && (
                       <Select label={SEGMENT_LABELS[s.segment]} value={s.segmentValue} onChange={(v) => updateSeries(i, { segmentValue: v })}>
                         <option value="">{SEGMENT_ALL_LABELS[s.segment] || 'All'}</option>
@@ -848,7 +875,7 @@ export default function ChartsPage() {
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-sm font-semibold text-surface-900">
             {mode === 'single'
-              ? `${chart?.meta?.metricLabel || 'Metric'} by month · ${SOURCE_SHORT[source]}${segmentValue ? ` · ${source === 'gsc' && segment === 'country' ? segmentValue.toUpperCase() : segmentValue}` : ''}`
+              ? `${chart?.meta?.metricLabel || 'Metric'} by month · ${SOURCE_SHORT[source]}${segmentValue ? ` · ${source === 'gsc' && segment === 'country' ? segmentValue.toUpperCase() : segmentValue}` : ''}${trafficActive && chart?.meta?.trafficLabel ? ` · ${chart.meta.trafficLabel}` : ''}`
               : `Compare by month${chart?.meta?.compare ? ` · ${chart.meta.series.map((s) => s.letter).join(' vs ')}` : ''}`}
           </h2>
           <span className="text-xs text-surface-400">

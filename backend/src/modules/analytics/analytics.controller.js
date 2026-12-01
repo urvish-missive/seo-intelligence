@@ -246,12 +246,13 @@ export class AnalyticsController {
   async getMonthlyChart(req, res, next) {
     try {
       const { workspaceId, websiteId } = req.params;
-      const { source, metric, segment, segmentValue } = req.query;
+      const { source, metric, segment, segmentValue, traffic } = req.query;
       const result = await monthlyChartService.getMonthlySeries(workspaceId, websiteId, {
         source,
         metric,
         segment,
         segmentValue,
+        traffic,
         ...readDateRange(req.query),
       });
       res.json({ success: true, data: result });
