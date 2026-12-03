@@ -269,6 +269,21 @@ export class AnalyticsController {
   getInsightsChannels = insightsHandler('getChannels');
   getInsightsPages = insightsHandler('getPages');
 
+  /** Overview: top Search Console keywords across websites (?websiteIds=a,b&startDate&endDate). */
+  async getTopKeywords(req, res, next) {
+    try {
+      const { workspaceId } = req.params;
+      const ids = String(req.query.websiteIds || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 50);
+      const range = readDateRange(req.query);
+      if (!ids.length) throw new BadRequestError('Choose at least one website.');
+      if (!range.startDate) throw new BadRequestError('startDate and endDate are required.');
+      const data = await insightsService.getTopKeywords(workspaceId, ids, range);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   /** Overview: one country's states/cities across several websites (?websiteIds=a,b). */
   async getCountryGeoMulti(req, res, next) {
     try {

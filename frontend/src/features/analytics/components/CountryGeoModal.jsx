@@ -5,7 +5,7 @@
 // lines up with the search numbers; "All traffic" shows every visit.
 
 import React, { useMemo, useState } from 'react';
-import { Loader2, AlertTriangle, MapPin, Search, X, Info, Server } from 'lucide-react';
+import { Loader2, AlertTriangle, MapPin, Search, X, Info, Server, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import Modal from '../../../components/common/Modal.jsx';
 import { useGetInsightsCountryGeoQuery, useGetCountryGeoMultiQuery } from '../analyticsApi.js';
 
@@ -18,28 +18,62 @@ const DATA_CENTRES = new Set(['ashburn', 'boardman', 'council bluffs', 'the dall
 /**
  * @param {object} country   { key, name, impressions?, clicks?, ctr?, position?, sessions? }
  * @param {object} args      { workspaceId, websiteId?, startDate, endDate }
- * @param {Array}  [websites] Overview: websites to choose from ("All websites" adds them together)
+ * @param {Array}  [websites] Overview: the websites in the list, added together
  */
 export default function CountryGeoModal({ country, onClose, args, source, websites, defaultChannel = 'organic' }) {
   const multi = Array.isArray(websites) && websites.length > 0;
-  const [site, setSite] = useState('all'); // Overview: 'all' or a website id
   const [channel, setChannel] = useState(defaultChannel);
   const [view, setView] = useState('regions'); // regions | cities
   const [region, setRegion] = useState(''); // cities of one state
   const [search, setSearch] = useState('');
-  const oneSite = multi ? (site === 'all' ? null : site) : args.websiteId;
+  const oneSite = multi ? null : args.websiteId;
   const common = { workspaceId: args.workspaceId, startDate: args.startDate, endDate: args.endDate, country: country?.key, channel };
   const single = useGetInsightsCountryGeoQuery({ ...common, websiteId: oneSite }, { skip: !country || !oneSite });
-  const combined = useGetCountryGeoMultiQuery({ ...common, websiteIds: (websites || []).map((w) => w.id) }, { skip: !country || !multi || site !== 'all' });
+  const combined = useGetCountryGeoMultiQuery({ ...common, websiteIds: (websites || []).map((w) => w.id) }, { skip: !country || !multi });
   const q = oneSite ? single : combined;
   const d = q.data?.data;
 
+  const [sort, setSort] = useState({ key: 'sessions', dir: 'desc' });
   const list = useMemo(() => {
     if (!d) return [];
     const s = search.trim().toLowerCase();
     const base = view === 'regions' ? d.regions : d.cities.filter((c) => !region || c.region === region);
-    return base.filter((r) => !s || r.name.toLowerCase().includes(s) || (r.region || '').toLowerCase().includes(s));
-  }, [d, view, region, search]);
+    const text = sort.key === 'name' || sort.key === 'region';
+    return base
+      .filter((r) => !s || r.name.toLowerCase().includes(s) || (r.region || '').toLowerCase().includes(s))
+      .sort((a, b) => {
+        if (text) {
+          const c = String(a[sort.key] || '').localeCompare(String(b[sort.key] || ''));
+          return sort.dir === 'asc' ? c : -c;
+        }
+        // "Share" sorts the same as sessions
+        const k = sort.key === 'share' ? 'sessions' : sort.key;
+        const av = a[k] ?? -Infinity;
+        const bv = b[k] ?? -Infinity;
+        return sort.dir === 'desc' ? bv - av : av - bv;
+      });
+  }, [d, view, region, search, sort]);
+
+  /** Click a header: same column flips direction; a new one starts A→Z (text) or biggest first (numbers). */
+  const sortBy = (key) =>
+    setSort((cur) => (cur.key === key ? { key, dir: cur.dir === 'desc' ? 'asc' : 'desc' } : { key, dir: key === 'name' || key === 'region' ? 'asc' : 'desc' }));
+  const Th = ({ k, children, right = true }) => (
+    <th className={`font-semibold px-3 py-2 whitespace-nowrap ${right ? 'text-right' : 'text-left'}`}>
+      <button
+        type="button"
+        onClick={() => sortBy(k)}
+        className={`inline-flex items-center gap-1 uppercase tracking-wider hover:text-surface-800 ${sort.key === k ? 'text-surface-900' : ''}`}
+        title="Sort by this column"
+      >
+        {children}
+        {sort.key === k ? (
+          sort.dir === 'desc' ? <ArrowDown className="w-3 h-3 text-brand-600" /> : <ArrowUp className="w-3 h-3 text-brand-600" />
+        ) : (
+          <ArrowUpDown className="w-3 h-3 opacity-40" />
+        )}
+      </button>
+    </th>
+  );
 
   const openRegion = (name) => {
     setRegion(name);
@@ -71,21 +105,6 @@ export default function CountryGeoModal({ country, onClose, args, source, websit
           </div>
           )}
 
-          {/* Overview: which websites */}
-          {multi && (
-            <label className="flex flex-wrap items-center gap-2 text-sm text-surface-700">
-              Website
-              <select className="input py-1.5 text-sm w-72" value={site} onChange={(e) => setSite(e.target.value)}>
-                <option value="all">All websites ({websites.length}, added together)</option>
-                {websites.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name || w.domain} ({w.domain})
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
           <p className="flex gap-1.5 text-xs text-surface-600">
             <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-brand-600" />
             {country.impressions !== undefined
@@ -106,7 +125,11 @@ export default function CountryGeoModal({ country, onClose, args, source, websit
                     type="button"
                     onClick={() => {
                       setView(id);
-                      if (id === 'regions') setRegion('');
+                      if (id === 'regions') {
+                        setRegion('');
+                        // States have no State column to sort by
+                        if (sort.key === 'region') setSort({ key: 'sessions', dir: 'desc' });
+                      }
                       setSearch('');
                     }}
                     className={`px-3 py-1.5 text-xs font-medium rounded-md ${view === id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
@@ -172,14 +195,18 @@ export default function CountryGeoModal({ country, onClose, args, source, websit
                 <table className="w-full text-sm">
                   <thead className="bg-surface-50 text-2xs text-surface-500 uppercase tracking-wider sticky top-0">
                     <tr>
-                      <th className="text-left font-semibold px-3 py-2">{view === 'regions' ? 'State / region' : 'City'}</th>
-                      {view === 'cities' && <th className="text-left font-semibold px-3 py-2">State / region</th>}
-                      <th className="text-right font-semibold px-3 py-2">Users</th>
-                      <th className="text-right font-semibold px-3 py-2">Sessions</th>
-                      <th className="text-right font-semibold px-3 py-2">Share</th>
-                      <th className="text-right font-semibold px-3 py-2">Engaged</th>
-                      <th className="text-right font-semibold px-3 py-2">Page views</th>
-                      <th className="text-right font-semibold px-3 py-2">Key events</th>
+                      <Th k="name" right={false}>{view === 'regions' ? 'State / region' : 'City'}</Th>
+                      {view === 'cities' && (
+                        <Th k="region" right={false}>
+                          State / region
+                        </Th>
+                      )}
+                      <Th k="users">Users</Th>
+                      <Th k="sessions">Sessions</Th>
+                      <Th k="share">Share</Th>
+                      <Th k="engagementRate">Engaged</Th>
+                      <Th k="views">Page views</Th>
+                      <Th k="keyEvents">Key events</Th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-100">

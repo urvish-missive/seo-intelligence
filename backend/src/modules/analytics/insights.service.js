@@ -771,6 +771,67 @@ export class InsightsService {
   }
 
   /**
+   * Overview "Top keywords": Search Console keywords across several websites,
+   * one row per website + keyword, each tagged branded / non-branded with
+   * that website's brand words. Reads the monthly query summary (fast).
+   */
+  async getTopKeywords(workspaceId, websiteIds, { startDate, endDate }, { limit = 200 } = {}) {
+    const websites = await prisma.website.findMany({
+      where: { id: { in: websiteIds }, workspaceId },
+      select: { id: true, name: true, domain: true, brandKeywords: true },
+    });
+    const out = [];
+    for (const w of websites) {
+      const rows = await queryRowsByMonth(w.id, startDate, endDate);
+      if (!rows.length) continue;
+      const match = brandMatcher(brandTermsFor(w).terms);
+      const byQuery = new Map();
+      for (const r of rows) {
+        const q = String(r.query || '').trim().toLowerCase();
+        if (!q) continue;
+        const e = byQuery.get(q) || { clicks: 0, impressions: 0, posw: 0 };
+        e.clicks += r.clicks;
+        e.impressions += r.impressions;
+        e.posw += r.posWeighted;
+        byQuery.set(q, e);
+      }
+      for (const [query, e] of byQuery) {
+        out.push({
+          query,
+          websiteId: w.id,
+          domain: w.domain,
+          websiteName: w.name,
+          branded: !!match(query),
+          clicks: e.clicks,
+          impressions: e.impressions,
+          ctr: e.impressions ? round((e.clicks / e.impressions) * 100, 2) : null,
+          position: e.impressions ? round(e.posw / e.impressions, 1) : null,
+        });
+      }
+    }
+    out.sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
+    const branded = out.filter((r) => r.branded);
+    const nonBranded = out.filter((r) => !r.branded);
+    // Top of each group, so the Branded / Non-branded filters always have rows
+    const pick = [...out.slice(0, limit), ...branded.slice(0, limit), ...nonBranded.slice(0, limit)];
+    const seen = new Set();
+    const rows = pick.filter((r) => {
+      const k = `${r.websiteId}|${r.query}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    return {
+      startDate,
+      endDate,
+      websites: websites.length,
+      totalKeywords: out.length,
+      counts: { branded: branded.length, nonBranded: nonBranded.length },
+      rows,
+    };
+  }
+
+  /**
    * Search performance listed by page, device or country (Search Console),
    * or by page (Bing), for the "List by" table next to Keywords.
    * @param {'pages'|'devices'|'countries'} by

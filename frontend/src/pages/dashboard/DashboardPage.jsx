@@ -15,11 +15,10 @@ import {
   Plus,
   ArrowRight,
   Shield,
-  Activity,
-  CheckCircle2,
 } from 'lucide-react';
 import AgencyOverviewTable from '../../features/analytics/components/AgencyOverviewTable.jsx';
 import OverviewSearchQueries from '../../features/analytics/components/OverviewSearchQueries.jsx';
+import TopKeywords from '../../features/analytics/components/TopKeywords.jsx';
 import { selectActiveClientId } from '../../features/clients/clientFilterSlice.js';
 
 export default function DashboardPage() {
@@ -40,7 +39,6 @@ export default function DashboardPage() {
     totalMembers: 0,
   };
 
-  const recentActivity = statsData?.data?.recentActivity || [];
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto">
@@ -143,82 +141,8 @@ export default function DashboardPage() {
       {/* Search queries: branded vs non-branded (for one website at a time) */}
       {workspace?.id && <OverviewSearchQueries workspaceId={workspace.id} />}
 
-      {/* Progress & Implementation Roadmap */}
-      <div className="card">
-        <div className="card-header flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Activity className="w-4 h-4 text-brand-600" />
-            <h3 className="text-sm font-semibold text-surface-900">Platform Build Status</h3>
-          </div>
-          <span className="badge-green text-xs">Phase 6: Live</span>
-        </div>
-        <div className="card-body">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-            {[
-              { phase: 'Phase 1', title: 'Architecture & Engine', status: 'done' },
-              { phase: 'Phase 2', title: 'Agency Auth & RBAC', status: 'done' },
-              { phase: 'Phase 3', title: 'Google GA4 & GSC', status: 'done' },
-              { phase: 'Phase 4', title: 'Microsoft Clarity', status: 'done' },
-              { phase: 'Phase 5', title: 'Redis & BullMQ Sync', status: 'done' },
-              { phase: 'Phase 6', title: 'Analytics Dashboard', status: 'done' },
-            ].map((p) => (
-              <div
-                key={p.phase}
-                className={`p-3 rounded-lg border text-xs ${
-                  p.status === 'done'
-                    ? 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
-                    : p.status === 'next'
-                    ? 'bg-brand-50 border-brand-300 text-brand-900 font-medium'
-                    : 'bg-surface-50 border-surface-200 text-surface-500'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-semibold">{p.phase}</span>
-                  {p.status === 'done' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
-                </div>
-                <div className="truncate">{p.title}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Activity Audit Trail */}
-      <div className="card">
-        <div className="card-header flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-surface-900">Recent Workspace Activity</h3>
-          <span className="text-xs text-surface-400">Audit trail verified</span>
-        </div>
-        <div className="card-body p-0">
-          {recentActivity.length === 0 ? (
-            <div className="p-8 text-center text-sm text-surface-400">
-              No recent administrative actions recorded yet.
-            </div>
-          ) : (
-            <ul className="divide-y divide-surface-100">
-              {recentActivity.map((log) => (
-                <li key={log.id} className="px-6 py-3.5 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-3">
-                    <span className="w-1.5 h-1.5 rounded-full bg-brand-500" />
-                    <div>
-                      <span className="font-semibold text-surface-800">{log.action}</span>
-                      <span className="text-surface-400 ml-2">by {log.user?.name || 'System'}</span>
-                    </div>
-                  </div>
-                  <span className="text-surface-400">
-                    {new Date(log.createdAt).toLocaleString(undefined, {
-                      month: 'short',
-                      day: 'numeric',
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    })}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
+      {/* Top keywords across the websites */}
+      {workspace?.id && <TopKeywords workspaceId={workspace.id} />}
     </div>
   );
 }

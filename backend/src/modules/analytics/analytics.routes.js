@@ -14,6 +14,12 @@ router.use('/workspaces/:workspaceId', requireAuth, requireWorkspace);
 
 // Agency Overview (multi-client / multi-website summary)
 router.get(
+  '/workspaces/:workspaceId/analytics/top-keywords',
+  requirePermission('websites.view'),
+  (req, res, next) => analyticsController.getTopKeywords(req, res, next)
+);
+
+router.get(
   '/workspaces/:workspaceId/analytics/country-geo',
   requirePermission('websites.view'),
   (req, res, next) => analyticsController.getCountryGeoMulti(req, res, next)

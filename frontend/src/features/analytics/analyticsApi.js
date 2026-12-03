@@ -245,6 +245,13 @@ export const analyticsApi = baseApi.injectEndpoints({
       providesTags: ['WebsiteAnalytics'],
     }),
 
+    // Overview: top Search Console keywords across websites
+    getTopKeywords: builder.query({
+      query: ({ workspaceId, websiteIds, startDate, endDate }) =>
+        `/workspaces/${workspaceId}/analytics/top-keywords${buildQs({ startDate, endDate, websiteIds: websiteIds.join(',') })}`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
+
     // Overview: one country's states/cities across several websites
     getCountryGeoMulti: builder.query({
       query: ({ workspaceId, websiteIds, startDate, endDate, country, channel }) =>
@@ -378,6 +385,7 @@ export const {
   useGetInsightsSearchBreakdownQuery,
   useGetInsightsCountryGeoQuery,
   useGetCountryGeoMultiQuery,
+  useGetTopKeywordsQuery,
   useGetGscAiStatusQuery,
   usePreviewGscAiImportMutation,
   useImportGscAiMutation,
