@@ -113,6 +113,7 @@ for (const [path, handler] of [
   ['page-monthly', 'getInsightsPageMonthly'],
   ['summary', 'getInsightsSummary'],
   ['queries', 'getInsightsQueries'],
+  ['search-breakdown', 'getInsightsSearchBreakdown'],
 ]) {
   router.get(
     `/workspaces/:workspaceId/websites/:websiteId/analytics/insights/${path}`,

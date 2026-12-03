@@ -19,6 +19,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import AgencyOverviewTable from '../../features/analytics/components/AgencyOverviewTable.jsx';
+import OverviewSearchQueries from '../../features/analytics/components/OverviewSearchQueries.jsx';
 import { selectActiveClientId } from '../../features/clients/clientFilterSlice.js';
 
 export default function DashboardPage() {
@@ -138,6 +139,9 @@ export default function DashboardPage() {
 
       {/* Multi-Client & Multi-Website SEO Intelligence Overview */}
       <AgencyOverviewTable workspaceId={workspace?.id} filterClientId={activeClientId || undefined} />
+
+      {/* Search queries: branded vs non-branded (for one website at a time) */}
+      {workspace?.id && <OverviewSearchQueries workspaceId={workspace.id} />}
 
       {/* Progress & Implementation Roadmap */}
       <div className="card">

@@ -432,6 +432,7 @@ model Website {
   gscCountryMetrics     GSCCountryMetric[]
   gscDeviceMetrics      GSCDeviceMetric[]
   gscDailyMetrics       GSCDailyMetric[]
+  gscAiDailyMetrics     GSCAiDailyMetric[]
   clarityDailyMetrics   ClarityDailyMetric[]
   bingDailyMetrics      BingDailyMetric[]
   bingQueryMetrics      BingQueryMetric[]
@@ -898,6 +899,50 @@ model GA4CountryMetric {
 // ─────────────────────────────────────────────────────────────────────
 // GOOGLE SEARCH CONSOLE METRICS
 // ─────────────────────────────────────────────────────────────────────
+
+/// Monthly summary of gsc_query_metrics (one row per query per month), so
+/// query reports read tens of thousands of rows instead of hundreds of
+/// thousands. Rebuilt per month on demand; a sync marks its months stale.
+model GSCQueryMonthly {
+  id          String @id @default(uuid())
+  websiteId   String
+  month       String @db.VarChar(7)
+  query       String @db.VarChar(2048)
+  clicks      Int    @default(0)
+  impressions Int    @default(0)
+  posWeighted Float  @default(0)
+
+  @@map("gsc_query_monthly")
+  @@index([websiteId, month])
+}
+
+/// Which months of gsc_query_monthly are built (and when) for each website.
+model GSCQueryRollupState {
+  websiteId String
+  month     String   @db.VarChar(7)
+  builtAt   DateTime @default(now())
+
+  @@id([websiteId, month])
+  @@map("gsc_query_rollup_state")
+}
+
+/// Search Console "Generative AI" report (AI Overviews / AI Mode), one row per day.
+/// The Search Console API doesn't expose this yet, so it comes from the report's CSV export.
+model GSCAiDailyMetric {
+  id          String   @id @default(uuid())
+  websiteId   String
+  date        String   @db.VarChar(10)
+  clicks      Int      @default(0)
+  impressions Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  website Website @relation(fields: [websiteId], references: [id], onDelete: Cascade)
+
+  @@unique([websiteId, date])
+  @@map("gsc_ai_daily_metrics")
+  @@index([date])
+}
 
 model GSCDailyMetric {
   id          String   @id @default(uuid())

@@ -181,6 +181,15 @@ const TRAFFIC_METRIC_VALUE = {
 };
 const BREAKDOWN_TIMEOUT_MS = 90000;
 
+// Search Console "Generative AI features" (AI Overviews / AI Mode). Not in the
+// Search Console API, so these come from uploads of the report's export
+// (see integrations/gsc/gscAiImport.service.js). model overrides seg.model.
+Object.assign(SOURCES.gsc.segments.none.metrics, {
+  aiClicks: { label: 'AI clicks (Generative AI)', agg: 'sum', field: 'clicks', model: 'gSCAiDailyMetric', upload: 'gsc_ai' },
+  aiImpressions: { label: 'AI impressions (Generative AI)', agg: 'sum', field: 'impressions', model: 'gSCAiDailyMetric', upload: 'gsc_ai' },
+  aiCtr: { label: 'AI CTR (Generative AI)', agg: 'ratio', num: 'clicks', den: 'impressions', unit: '%', scale: 100, model: 'gSCAiDailyMetric', upload: 'gsc_ai' },
+});
+
 const MONTH_RE = /^\d{4}-\d{2}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const LIVE_CACHE_TTL_MS = 60 * 60 * 1000;
@@ -251,7 +260,7 @@ export function getChartCatalogue() {
             Object.fromEntries(
               Object.entries(seg.metrics).map(([k, m]) => [
                 k,
-                { label: m.label, unit: m.unit || null, users: !!m.users, lowerIsBetter: !!m.lowerIsBetter },
+                { label: m.label, unit: m.unit || null, users: !!m.users, lowerIsBetter: !!m.lowerIsBetter, upload: m.upload || null },
               ])
             ),
           ])
@@ -322,7 +331,7 @@ export class MonthlyChartService {
     const select = Object.fromEntries([...neededFields].map((f) => [f, true]));
 
     const [rows, segmentOptions] = await Promise.all([
-      prisma[seg.model].findMany({ where, select }),
+      prisma[metric.model || seg.model].findMany({ where, select }),
       seg.column ? this.getSegmentOptions(seg, websiteId, startDate, endDate) : Promise.resolve([]),
     ]);
 
@@ -428,6 +437,7 @@ export class MonthlyChartService {
       metricLabel: metric.label,
       unit: metric.unit || null,
       lowerIsBetter: !!metric.lowerIsBetter,
+      upload: metric.upload || null,
       usersMethod,
       csvMonths,
       startDate,

@@ -245,10 +245,46 @@ export const analyticsApi = baseApi.injectEndpoints({
       providesTags: ['WebsiteAnalytics'],
     }),
 
+    // Insights "List by" table: pages / devices / countries
+    getInsightsSearchBreakdown: builder.query({
+      query: ({ workspaceId, websiteId, startDate, endDate, source, by }) =>
+        `/workspaces/${workspaceId}/websites/${websiteId}/analytics/insights/search-breakdown${buildQs({ startDate, endDate, source, by })}`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
+
+    // Search Console "Generative AI features" export upload (not in Google's API)
+    getGscAiStatus: builder.query({
+      query: ({ workspaceId, websiteId }) => `/workspaces/${workspaceId}/websites/${websiteId}/integrations/gsc/ai/status`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
+    previewGscAiImport: builder.mutation({
+      query: ({ workspaceId, websiteId, files }) => ({
+        url: `/workspaces/${workspaceId}/websites/${websiteId}/integrations/gsc/ai/preview`,
+        method: 'POST',
+        body: { files },
+      }),
+    }),
+    importGscAi: builder.mutation({
+      query: ({ workspaceId, websiteId, files }) => ({
+        url: `/workspaces/${workspaceId}/websites/${websiteId}/integrations/gsc/ai/import`,
+        method: 'POST',
+        body: { files },
+      }),
+      invalidatesTags: ['WebsiteAnalytics'],
+    }),
+
+    clearGscAi: builder.mutation({
+      query: ({ workspaceId, websiteId }) => ({
+        url: `/workspaces/${workspaceId}/websites/${websiteId}/integrations/gsc/ai`,
+        method: 'DELETE',
+      }),
+      invalidatesTags: ['WebsiteAnalytics'],
+    }),
+
     // Insights: search queries, branded vs non-branded (source: 'gsc' | 'bing')
     getInsightsQueries: builder.query({
-      query: ({ workspaceId, websiteId, startDate, endDate, source }) =>
-        `/workspaces/${workspaceId}/websites/${websiteId}/analytics/insights/queries${buildQs({ startDate, endDate, source })}`,
+      query: ({ workspaceId, websiteId, startDate, endDate, source, all }) =>
+        `/workspaces/${workspaceId}/websites/${websiteId}/analytics/insights/queries${buildQs({ startDate, endDate, source, all })}`,
       providesTags: ['WebsiteAnalytics'],
     }),
 
@@ -324,6 +360,12 @@ export const {
   useGetInsightsPageMonthlyQuery,
   useGetInsightsSummaryQuery,
   useGetInsightsQueriesQuery,
+  useLazyGetInsightsQueriesQuery,
+  useGetInsightsSearchBreakdownQuery,
+  useGetGscAiStatusQuery,
+  usePreviewGscAiImportMutation,
+  useImportGscAiMutation,
+  useClearGscAiMutation,
   usePreviewClarityCsvMutation,
   useImportClarityCsvMutation,
   useGetClarityCsvImportsQuery,

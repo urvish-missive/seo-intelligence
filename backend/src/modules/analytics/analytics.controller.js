@@ -268,12 +268,26 @@ export class AnalyticsController {
   getInsightsChannels = insightsHandler('getChannels');
   getInsightsPages = insightsHandler('getPages');
 
+  /** "List by" table: Search Console pages / devices / countries (?by=&source=). */
+  async getInsightsSearchBreakdown(req, res, next) {
+    try {
+      const { workspaceId, websiteId } = req.params;
+      const data = await insightsService.getSearchBreakdown(workspaceId, websiteId, readDateRange(req.query), {
+        source: req.query.source === 'bing' ? 'bing' : 'gsc',
+        by: ['pages', 'devices', 'countries'].includes(req.query.by) ? req.query.by : 'pages',
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
   /** Search queries, branded vs non-branded (?source=gsc|bing). */
   async getInsightsQueries(req, res, next) {
     try {
       const { workspaceId, websiteId } = req.params;
       const source = req.query.source === 'bing' ? 'bing' : 'gsc';
-      const data = await insightsService.getQueries(workspaceId, websiteId, readDateRange(req.query), source);
+      const data = await insightsService.getQueries(workspaceId, websiteId, readDateRange(req.query), source, { all: req.query.all === '1' });
       res.json({ success: true, data });
     } catch (err) {
       next(err);

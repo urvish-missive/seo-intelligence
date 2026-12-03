@@ -11,6 +11,7 @@ import { BadRequestError, NotFoundError } from '../../middleware/errorHandler.js
 import GoogleClientFactory from '../integrations/google/googleClient.factory.js';
 import logger from '../../utils/logger.js';
 import { brandTermsFor, brandMatcher } from './brandQuery.js';
+import { queryRowsByMonth } from './gscQueryRollup.js';
 
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const GA4_TIMEOUT_MS = 25000;
@@ -675,24 +676,71 @@ export class InsightsService {
   // ─── Search queries: branded vs non-branded ─────────────────────────────
 
   /**
+   * Search performance listed by page, device or country (Search Console),
+   * or by page (Bing), for the "List by" table next to Keywords.
+   * @param {'pages'|'devices'|'countries'} by
+   */
+  async getSearchBreakdown(workspaceId, websiteId, range, { source = 'gsc', by = 'pages' } = {}) {
+    const ctx = await this.resolveContext(workspaceId, websiteId, range);
+    const { startDate, endDate } = ctx;
+    const TABLES = {
+      gsc: {
+        pages: ['gsc_page_metrics', 'page', 'avgPosition'],
+        devices: ['gsc_device_metrics', 'device', 'avgPosition'],
+        countries: ['gsc_country_metrics', 'country', 'avgPosition'],
+      },
+      bing: { pages: ['bing_page_metrics', 'page', 'avgImpressionPosition'] },
+    };
+    const t = TABLES[source]?.[by];
+    if (!t) throw new BadRequestError(`${source === 'bing' ? 'Bing' : 'Search Console'} data can't be listed by ${by}.`);
+    const [table, col, pos] = t;
+    // Table and column names come from the fixed list above, never from the request
+    const rows = await prisma.$queryRawUnsafe(
+      `SELECT ${col} AS k, SUM(clicks) AS clicks, SUM(impressions) AS impressions, SUM(${pos} * impressions) AS posw
+       FROM ${table} WHERE websiteId = ? AND date BETWEEN ? AND ? AND ${col} IS NOT NULL AND ${col} <> ''
+       GROUP BY ${col}`,
+      websiteId,
+      startDate,
+      endDate
+    );
+    const list = rows
+      .map((r) => {
+        const clicks = Number(r.clicks) || 0;
+        const impressions = Number(r.impressions) || 0;
+        return {
+          key: by === 'devices' ? String(r.k).toLowerCase() : String(r.k),
+          clicks,
+          impressions,
+          ctr: impressions ? round((clicks / impressions) * 100, 2) : null,
+          position: impressions ? round(Number(r.posw) / impressions, 2) : null,
+        };
+      })
+      .sort((a, b) => b.impressions - a.impressions || b.clicks - a.clicks);
+    return { ...ctx, source, by, rows: list.slice(0, 2000), total: list.length };
+  }
+
+  /**
    * Query-by-query search performance from stored Search Console (or Bing)
    * rows, split into branded and non-branded using the website's brand words.
    * @param {'gsc'|'bing'} source
    */
-  async getQueries(workspaceId, websiteId, range, source = 'gsc') {
+  async getQueries(workspaceId, websiteId, range, source = 'gsc', { all = false } = {}) {
     const ctx = await this.resolveContext(workspaceId, websiteId, range);
     const { startDate, endDate } = ctx;
     const website = await prisma.website.findFirst({ where: { id: websiteId }, select: { name: true, domain: true, brandKeywords: true } });
     const { terms, custom } = brandTermsFor(website);
     const match = brandMatcher(terms);
 
+    // Rows grouped by query and month: { month, query, clicks, impressions, posWeighted }.
+    // Search Console reads the monthly summary (see gscQueryRollup.js), which is
+    // far faster than the per-day table for busy sites; Bing's table is small.
     const where = { websiteId, date: { gte: startDate, lte: endDate } };
     const rows =
       source === 'bing'
         ? (await prisma.bingQueryMetric.findMany({ where, select: { date: true, query: true, clicks: true, impressions: true, avgImpressionPosition: true } })).map(
-            (r) => ({ date: r.date, query: r.query, clicks: r.clicks, impressions: r.impressions, avgPosition: r.avgImpressionPosition })
+            (r) => ({ month: r.date.slice(0, 7), query: r.query, clicks: r.clicks, impressions: r.impressions, posWeighted: (r.avgImpressionPosition || 0) * r.impressions })
           )
-        : await prisma.gSCQueryMetric.findMany({ where, select: { date: true, query: true, clicks: true, impressions: true, avgPosition: true } });
+        : await queryRowsByMonth(websiteId, startDate, endDate);
 
     const blank = () => ({ clicks: 0, impressions: 0, posSum: 0, posImp: 0, queries: new Set() });
     const totals = { branded: blank(), nonBranded: blank() };
@@ -706,11 +754,11 @@ export class InsightsService {
       const t = totals[bucket];
       t.clicks += r.clicks;
       t.impressions += r.impressions;
-      t.posSum += (r.avgPosition || 0) * r.impressions;
+      t.posSum += r.posWeighted;
       t.posImp += r.impressions;
       t.queries.add(q);
 
-      const ym = r.date.slice(0, 7);
+      const ym = r.month;
       if (!months.has(ym)) months.set(ym, { month: ym, brandedClicks: 0, nonBrandedClicks: 0, brandedImpressions: 0, nonBrandedImpressions: 0 });
       const m = months.get(ym);
       m[`${bucket}Clicks`] += r.clicks;
@@ -720,7 +768,7 @@ export class InsightsService {
       const e = queries.get(q);
       e.clicks += r.clicks;
       e.impressions += r.impressions;
-      e.posSum += (r.avgPosition || 0) * r.impressions;
+      e.posSum += r.posWeighted;
       e.posImp += r.impressions;
     }
 
@@ -749,13 +797,13 @@ export class InsightsService {
       ...ctx,
       source,
       brand: { terms, custom },
-      dataFrom: rows.length ? rows.reduce((a, r) => (r.date < a ? r.date : a), rows[0].date) : null,
+      dataFrom: rows.length ? `${rows.reduce((a, r) => (r.month < a ? r.month : a), rows[0].month)}-01` : null,
       totals: {
         branded: { ...shape(totals.branded), clickShare: allClicks ? round((totals.branded.clicks / allClicks) * 100, 1) : 0, impressionShare: allImpr ? round((totals.branded.impressions / allImpr) * 100, 1) : 0 },
         nonBranded: { ...shape(totals.nonBranded), clickShare: allClicks ? round((totals.nonBranded.clicks / allClicks) * 100, 1) : 0, impressionShare: allImpr ? round((totals.nonBranded.impressions / allImpr) * 100, 1) : 0 },
       },
       monthly: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
-      queries: list.slice(0, 1000),
+      queries: all ? list : list.slice(0, 1000),
       totalQueries: list.length,
     };
   }

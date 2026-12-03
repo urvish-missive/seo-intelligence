@@ -20,6 +20,8 @@ import {
 } from 'recharts';
 import { BarChart4, Info, AlertTriangle, ArrowUpRight, ArrowDownRight, Minus, Download, Loader2, Upload, Plus, X } from 'lucide-react';
 import ClarityCsvImportModal from '../../features/integrations/components/ClarityCsvImportModal.jsx';
+import GscAiImportModal from '../../features/integrations/components/GscAiImportModal.jsx';
+import { useGetGscAiStatusQuery } from '../../features/analytics/analyticsApi.js';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import { useGetChartCatalogueQuery, useGetMonthlyChartQuery } from '../../features/analytics/analyticsApi.js';
@@ -251,6 +253,7 @@ export default function ChartsPage() {
   const [metric, setMetric] = useState(saved.metric || 'totalUsers');
   const [preset, setPreset] = useState(saved.preset || '12m');
   const [clarityImportOpen, setClarityImportOpen] = useState(false);
+  const [gscAiImportOpen, setGscAiImportOpen] = useState(false);
   // Compare mode: 2–3 series, each with the same filters as Single source
   const [compareSeries, setCompareSeries] = useState(() =>
     Array.isArray(saved.compareSeries) && saved.compareSeries.length >= 2 ? saved.compareSeries.slice(0, MAX_SERIES) : DEFAULT_COMPARE
@@ -341,6 +344,13 @@ export default function ChartsPage() {
   };
 
   const metricValid = !!metrics[metric];
+  // Search Console "Generative AI" metrics come from uploads, not the API
+  const aiMetricActive =
+    mode === 'single'
+      ? !!metrics[metric]?.upload
+      : compareSeries.some((s) => !!catalogue?.[s.source]?.segments?.[s.segment]?.[s.metric]?.upload);
+  const gscAi = useGetGscAiStatusQuery({ workspaceId, websiteId }, { skip: !workspaceId || !websiteId || !aiMetricActive });
+  const gscAiStatus = gscAi.data?.data;
   const skipSingle = !workspaceId || !websiteId || !metricValid || mode !== 'single';
   const trafficFilters = catalogue?.[source]?.trafficFilters || [];
   const trafficActive = segment === 'none' && trafficFilters.length > 0 && !!traffic;
@@ -500,6 +510,16 @@ export default function ChartsPage() {
             <Upload className="w-4 h-4" />
             Import Clarity history
           </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setGscAiImportOpen(true)}
+            disabled={!websiteId}
+            title="Upload the Generative AI features export from Search Console"
+          >
+            <Upload className="w-4 h-4" />
+            Upload GSC AI data
+          </button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={exportCsv} disabled={!hasData}>
             <Download className="w-4 h-4" />
             Export CSV
@@ -513,6 +533,15 @@ export default function ChartsPage() {
         workspaceId={workspaceId}
         websiteId={websiteId}
         websiteName={websites.find((w) => w.id === websiteId)?.name}
+      />
+
+      <GscAiImportModal
+        isOpen={gscAiImportOpen}
+        onClose={() => setGscAiImportOpen(false)}
+        workspaceId={workspaceId}
+        websiteId={websiteId}
+        websiteName={websites.find((w) => w.id === websiteId)?.name}
+        websiteDomain={websites.find((w) => w.id === websiteId)?.domain}
       />
 
       {/* Filters */}
@@ -883,6 +912,25 @@ export default function ChartsPage() {
           </span>
         </div>
 
+        {aiMetricActive && gscAiStatus && (
+          <div
+            className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
+              gscAiStatus.due ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-surface-50 border-surface-200 text-surface-600'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <Info className="w-3.5 h-3.5 flex-shrink-0" />
+              {!gscAiStatus.hasData
+                ? "Search Console AI data isn't in Google's API, so it comes from the Generative AI features export. Nothing uploaded for this website yet."
+                : `AI data uploaded for ${gscAiStatus.from} → ${gscAiStatus.to}. Last upload ${gscAiStatus.daysSinceUpload === 0 ? 'today' : `${gscAiStatus.daysSinceUpload} days ago`}${gscAiStatus.due ? ' — time to upload the latest export.' : '.'}`}
+            </span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setGscAiImportOpen(true)}>
+              <Upload className="w-3.5 h-3.5" />
+              {gscAiStatus.hasData ? 'Upload latest export' : 'Upload export'}
+            </button>
+          </div>
+        )}
+
         <div>
         {isLoading ? (
           <div className="h-[360px] rounded-xl bg-surface-50 flex items-center justify-center gap-2.5 text-sm text-surface-500">
@@ -896,7 +944,11 @@ export default function ChartsPage() {
         ) : !hasData ? (
           <div className="h-[360px] flex flex-col items-center justify-center border border-dashed border-surface-200 rounded-xl bg-surface-50/50 text-surface-400 text-sm gap-1">
             <span>No data for this period.</span>
-            <span className="text-xs">Check that this tool is connected and synced for the selected website.</span>
+            <span className="text-xs">
+              {aiMetricActive
+                ? 'Upload the Generative AI features export from Search Console to see AI clicks, impressions and CTR.'
+                : 'Check that this tool is connected and synced for the selected website.'}
+            </span>
           </div>
         ) : (
           <div className="h-[360px]">

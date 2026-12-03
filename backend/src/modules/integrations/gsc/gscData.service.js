@@ -6,6 +6,7 @@ import prisma from '../../../config/database.js';
 import { NotFoundError, BadRequestError } from '../../../middleware/errorHandler.js';
 import logger from '../../../utils/logger.js';
 import { safeAuditLog } from '../../../utils/safeAuditLog.js';
+import { markStale } from '../../analytics/gscQueryRollup.js';
 
 const PAGE_SIZE = 25000; // Search Analytics API maximum rowLimit
 const WRITE_BATCH_SIZE = 250;
@@ -177,6 +178,9 @@ export class GSCDataService {
           create: { websiteId, date, query, country: '', device: '', ...values },
         });
       });
+
+      // New query rows: the monthly query summary for these months is out of date
+      await markStale(websiteId, range.startDate, range.endDate);
 
       // ─── 3. Pages ─────────────────────────────────────────────────────────
       const pageRows = await fetchSearchAnalyticsRows(gscClient, siteUrl, { ...range, dimensions: ['date', 'page'] }, countCall);
