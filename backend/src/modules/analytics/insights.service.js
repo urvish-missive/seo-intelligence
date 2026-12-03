@@ -12,6 +12,7 @@ import GoogleClientFactory from '../integrations/google/googleClient.factory.js'
 import logger from '../../utils/logger.js';
 import { brandTermsFor, brandMatcher } from './brandQuery.js';
 import { queryRowsByMonth } from './gscQueryRollup.js';
+import { toAlpha2, countryName } from '../../utils/countries.js';
 
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const GA4_TIMEOUT_MS = 25000;
@@ -676,6 +677,100 @@ export class InsightsService {
   // ─── Search queries: branded vs non-branded ─────────────────────────────
 
   /**
+   * Visitors from one country by state/region and city, from GA4 (Search
+   * Console has no city or state data). channel 'organic' = Organic Search
+   * sessions only, to match the search context; 'all' = every visit.
+   * @param {string} country Search Console code ("usa") or ISO alpha-2 ("US")
+   */
+  async getCountryGeo(workspaceId, websiteId, range, { country, channel = 'organic' } = {}) {
+    const ctx = await this.resolveContext(workspaceId, websiteId, range);
+    const { startDate, endDate } = ctx;
+    const iso2 = toAlpha2(country);
+    // A name GA4 spells differently from ours still works: filter on GA4's own country name
+    const byName = !iso2 && String(country || '').trim().length > 3;
+    if (!iso2 && !byName) throw new BadRequestError(`Unknown country "${country}".`);
+    const countryFilter = iso2
+      ? { filter: { fieldName: 'countryId', stringFilter: { matchType: 'EXACT', value: iso2 } } }
+      : { filter: { fieldName: 'country', stringFilter: { matchType: 'EXACT', value: String(country).trim() } } };
+    const filter =
+      channel === 'organic'
+        ? { andGroup: { expressions: [countryFilter, { filter: { fieldName: 'sessionDefaultChannelGroup', stringFilter: { matchType: 'EXACT', value: 'Organic Search' } } }] } }
+        : countryFilter;
+    const metrics = ['totalUsers', 'sessions', 'engagedSessions', 'keyEvents', 'screenPageViews'];
+    // Two reports: users can't be added up from cities into a state total
+    const [regionRows, cityRows] = await Promise.all([
+      this.ga4(workspaceId, websiteId, startDate, endDate, { dimensions: ['region'], metrics, filter }),
+      this.ga4(workspaceId, websiteId, startDate, endDate, { dimensions: ['region', 'city'], metrics, filter, limit: 5000 }),
+    ]);
+    const shape = (r) => ({
+      users: r.totalUsers,
+      sessions: r.sessions,
+      views: r.screenPageViews,
+      keyEvents: r.keyEvents,
+      engagementRate: r.sessions ? round((r.engagedSessions / r.sessions) * 100, 1) : null,
+    });
+    const unset = (v) => !v || v === '(not set)';
+    const regions = regionRows
+      .map((r) => ({ name: unset(r.region) ? 'Unknown' : r.region, ...shape(r) }))
+      .sort((a, b) => b.sessions - a.sessions);
+    const cities = cityRows
+      .map((r) => ({ name: unset(r.city) ? 'Unknown' : r.city, region: unset(r.region) ? 'Unknown' : r.region, ...shape(r) }))
+      .sort((a, b) => b.sessions - a.sessions);
+    const totals = regions.reduce(
+      (a, r) => ({ sessions: a.sessions + r.sessions, views: a.views + r.views, keyEvents: a.keyEvents + r.keyEvents }),
+      { sessions: 0, views: 0, keyEvents: 0 }
+    );
+    return { ...ctx, country: { code: String(country).toLowerCase(), iso2, name: iso2 ? countryName(iso2) : String(country).trim() }, channel, totals, regions, cities };
+  }
+
+  /**
+   * getCountryGeo for several websites added together (Overview's "Top
+   * countries"). Websites without GA4 are skipped and listed.
+   */
+  async getCountryGeoMulti(workspaceId, websiteIds, range, opts) {
+    const results = await Promise.allSettled(websiteIds.map((id) => this.getCountryGeo(workspaceId, id, range, opts)));
+    const regions = new Map();
+    const cities = new Map();
+    const skipped = [];
+    let base = null;
+    const add = (map, key, r, extra) => {
+      const e = map.get(key) || { ...extra, users: 0, sessions: 0, views: 0, keyEvents: 0, engaged: 0 };
+      e.users += r.users;
+      e.sessions += r.sessions;
+      e.views += r.views;
+      e.keyEvents += r.keyEvents;
+      e.engaged += ((r.engagementRate || 0) / 100) * r.sessions;
+      map.set(key, e);
+    };
+    results.forEach((res, i) => {
+      if (res.status !== 'fulfilled') {
+        skipped.push(websiteIds[i]);
+        return;
+      }
+      base = base || res.value;
+      for (const r of res.value.regions) add(regions, r.name, r, { name: r.name });
+      for (const c of res.value.cities) add(cities, `${c.region}|${c.name}`, c, { name: c.name, region: c.region });
+    });
+    if (!base) throw new BadRequestError('None of these websites has GA4 connected, so states and cities are not available.');
+    const finish = (list) =>
+      [...list.values()]
+        .map(({ engaged, ...r }) => ({ ...r, engagementRate: r.sessions ? round((engaged / r.sessions) * 100, 1) : null }))
+        .sort((a, b) => b.sessions - a.sessions);
+    const regionList = finish(regions);
+    return {
+      startDate: base.startDate,
+      endDate: base.endDate,
+      country: base.country,
+      channel: base.channel,
+      websites: websiteIds.length - skipped.length,
+      skipped,
+      totals: regionList.reduce((a, r) => ({ sessions: a.sessions + r.sessions, views: a.views + r.views, keyEvents: a.keyEvents + r.keyEvents }), { sessions: 0, views: 0, keyEvents: 0 }),
+      regions: regionList,
+      cities: finish(cities),
+    };
+  }
+
+  /**
    * Search performance listed by page, device or country (Search Console),
    * or by page (Bing), for the "List by" table next to Keywords.
    * @param {'pages'|'devices'|'countries'} by
@@ -709,6 +804,7 @@ export class InsightsService {
         const impressions = Number(r.impressions) || 0;
         return {
           key: by === 'devices' ? String(r.k).toLowerCase() : String(r.k),
+          ...(by === 'countries' ? { name: countryName(r.k), iso2: toAlpha2(r.k) } : {}),
           clicks,
           impressions,
           ctr: impressions ? round((clicks / impressions) * 100, 2) : null,

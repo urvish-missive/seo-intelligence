@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useGetAgencyOverviewQuery } from '../analyticsApi.js';
 import DateRangeSelector, { getInitialDateRange } from './DateRangeSelector.jsx';
+import CountryGeoModal from './CountryGeoModal.jsx';
 
 /** Small +x% / -x% badge; nothing when there is no comparison value. */
 function ChangeBadge({ value }) {
@@ -38,6 +39,7 @@ const pctChange = (cur, prev) => (prev > 0 ? ((cur - prev) / prev) * 100 : cur >
 export default function AgencyOverviewTable({ workspaceId, filterClientId }) {
   const [search, setSearch] = useState('');
   const [dateRange, setDateRange] = useState(() => getInitialDateRange());
+  const [geoCountry, setGeoCountry] = useState(null); // clicked country → states and cities
 
   const { data: agencyData, isLoading, isFetching, isError, error, refetch } = useGetAgencyOverviewQuery(
     { workspaceId, startDate: dateRange.startDate, endDate: dateRange.endDate },
@@ -143,7 +145,7 @@ export default function AgencyOverviewTable({ workspaceId, filterClientId }) {
           <Globe className="w-5 h-5 text-brand-600 mt-0.5" />
           <div>
             <h3 className="text-sm font-semibold text-surface-900">Top countries by GA4 sessions</h3>
-            <p className="text-xs text-surface-500 mt-0.5">Countries with the most visits across the selected websites and date range.</p>
+            <p className="text-xs text-surface-500 mt-0.5">Countries with the most visits across the selected websites and date range. Click a country to see its states and cities.</p>
           </div>
         </div>
         {isLoading ? (
@@ -151,14 +153,20 @@ export default function AgencyOverviewTable({ workspaceId, filterClientId }) {
         ) : topCountries.length > 0 ? (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3">
             {topCountries.map((item, index) => (
-              <div key={item.country} className="flex items-center gap-3">
+              <button
+                type="button"
+                key={item.country}
+                onClick={() => setGeoCountry({ key: item.country, name: item.country, sessions: item.sessions })}
+                className="group flex items-center gap-3 rounded-lg px-1.5 py-1 -mx-1.5 text-left hover:bg-brand-50/60"
+                title={`See ${item.country} by state and city`}
+              >
                 <span className="w-5 text-right text-2xs text-surface-400">{index + 1}</span>
-                <span className="w-32 truncate text-xs font-medium text-surface-700" title={item.country}>{item.country}</span>
+                <span className="w-32 truncate text-xs font-medium text-brand-700 group-hover:underline">{item.country}</span>
                 <div className="flex-1 h-2 rounded-full bg-surface-100 overflow-hidden">
                   <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.max(3, (item.sessions / maxCountrySessions) * 100)}%` }} />
                 </div>
                 <span className="w-20 text-right text-xs font-semibold text-surface-800">{item.sessions.toLocaleString()}</span>
-              </div>
+              </button>
             ))}
           </div>
         ) : (
@@ -167,6 +175,14 @@ export default function AgencyOverviewTable({ workspaceId, filterClientId }) {
           </p>
         )}
       </section>
+
+      <CountryGeoModal
+        country={geoCountry}
+        onClose={() => setGeoCountry(null)}
+        args={{ workspaceId, startDate: dateRange.startDate, endDate: dateRange.endDate }}
+        websites={filtered.map((w) => ({ id: w.websiteId || w.id, name: w.name, domain: w.domain }))}
+        defaultChannel="all"
+      />
 
       {/* Main Table */}
       <div className="card overflow-hidden">

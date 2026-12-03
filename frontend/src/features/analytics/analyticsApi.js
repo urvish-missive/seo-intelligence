@@ -245,6 +245,20 @@ export const analyticsApi = baseApi.injectEndpoints({
       providesTags: ['WebsiteAnalytics'],
     }),
 
+    // Overview: one country's states/cities across several websites
+    getCountryGeoMulti: builder.query({
+      query: ({ workspaceId, websiteIds, startDate, endDate, country, channel }) =>
+        `/workspaces/${workspaceId}/analytics/country-geo${buildQs({ startDate, endDate, country, channel, websiteIds: websiteIds.join(',') })}`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
+
+    // One country's visitors by state and city (GA4)
+    getInsightsCountryGeo: builder.query({
+      query: ({ workspaceId, websiteId, startDate, endDate, country, channel }) =>
+        `/workspaces/${workspaceId}/websites/${websiteId}/analytics/insights/country-geo${buildQs({ startDate, endDate, country, channel })}`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
+
     // Insights "List by" table: pages / devices / countries
     getInsightsSearchBreakdown: builder.query({
       query: ({ workspaceId, websiteId, startDate, endDate, source, by }) =>
@@ -362,6 +376,8 @@ export const {
   useGetInsightsQueriesQuery,
   useLazyGetInsightsQueriesQuery,
   useGetInsightsSearchBreakdownQuery,
+  useGetInsightsCountryGeoQuery,
+  useGetCountryGeoMultiQuery,
   useGetGscAiStatusQuery,
   usePreviewGscAiImportMutation,
   useImportGscAiMutation,

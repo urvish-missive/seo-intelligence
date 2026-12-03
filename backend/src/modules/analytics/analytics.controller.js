@@ -2,6 +2,7 @@
 // REST Controller for analytics dashboard data endpoints.
 
 import analyticsDataService from './analyticsData.service.js';
+import prisma from '../../config/database.js';
 import { reportDataAggregatorService } from '../reports/services/report-data-aggregator.service.js';
 import { BadRequestError } from '../../middleware/errorHandler.js';
 import { monthlyChartService, getChartCatalogue } from './monthlyChart.service.js';
@@ -267,6 +268,38 @@ export class AnalyticsController {
   getInsightsAiVisitors = insightsHandler('getAiVisitors');
   getInsightsChannels = insightsHandler('getChannels');
   getInsightsPages = insightsHandler('getPages');
+
+  /** Overview: one country's states/cities across several websites (?websiteIds=a,b). */
+  async getCountryGeoMulti(req, res, next) {
+    try {
+      const { workspaceId } = req.params;
+      const ids = String(req.query.websiteIds || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 50);
+      if (!ids.length) throw new BadRequestError('Choose at least one website.');
+      // Only websites in this workspace
+      const owned = await prisma.website.findMany({ where: { id: { in: ids }, workspaceId }, select: { id: true } });
+      const data = await insightsService.getCountryGeoMulti(workspaceId, owned.map((w) => w.id), readDateRange(req.query), {
+        country: req.query.country,
+        channel: req.query.channel === 'all' ? 'all' : 'organic',
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /** One country's visitors by state and city (GA4), ?country=usa&channel=organic|all. */
+  async getInsightsCountryGeo(req, res, next) {
+    try {
+      const { workspaceId, websiteId } = req.params;
+      const data = await insightsService.getCountryGeo(workspaceId, websiteId, readDateRange(req.query), {
+        country: req.query.country,
+        channel: req.query.channel === 'all' ? 'all' : 'organic',
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
 
   /** "List by" table: Search Console pages / devices / countries (?by=&source=). */
   async getInsightsSearchBreakdown(req, res, next) {

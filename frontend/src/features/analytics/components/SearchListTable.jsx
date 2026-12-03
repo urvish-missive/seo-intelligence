@@ -4,7 +4,8 @@
 // Keywords also has All / Branded / Non-branded and a Type column.
 
 import React, { useMemo, useState } from 'react';
-import { Search, Loader2, ArrowDown, ArrowUp, Download, X, AlertTriangle } from 'lucide-react';
+import { Search, Loader2, ArrowDown, ArrowUp, Download, X, AlertTriangle, ChevronRight } from 'lucide-react';
+import CountryGeoModal from './CountryGeoModal.jsx';
 import { useGetInsightsSearchBreakdownQuery, useLazyGetInsightsQueriesQuery } from '../analyticsApi.js';
 
 const num = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString());
@@ -28,7 +29,8 @@ const COLS = [
   { key: 'position', label: 'Avg. Position', fmt: pos, lowerIsBetter: true },
 ];
 
-const label = (tab, key) => (tab === 'devices' ? DEVICE[key] || key : tab === 'countries' ? String(key).toUpperCase() : key);
+/** Display text for a row: device names, full country names, else the key. */
+const label = (tab, r) => (tab === 'devices' ? DEVICE[r.key] || r.key : tab === 'countries' ? r.name || String(r.key).toUpperCase() : r.key);
 
 function downloadCsv(filename, header, lines) {
   const esc = (v) => {
@@ -51,6 +53,7 @@ export default function SearchListTable({ args, source, data }) {
   const [sort, setSort] = useState({ key: 'impressions', dir: 'desc' });
   const [limit, setLimit] = useState(50);
   const [downloading, setDownloading] = useState(false);
+  const [geoCountry, setGeoCountry] = useState(null); // clicked country row → states and cities
   const [fetchAllQueries] = useLazyGetInsightsQueriesQuery();
 
   const tabs = source === 'bing' ? TABS.filter((t) => t.id === 'keywords' || t.id === 'pages') : TABS;
@@ -72,7 +75,7 @@ export default function SearchListTable({ args, source, data }) {
     const col = COLS.find((c) => c.key === sort.key);
     const empty = col?.lowerIsBetter ? Infinity : -Infinity;
     return baseRows
-      .filter((r) => !s || String(label(activeTab, r.key)).toLowerCase().includes(s))
+      .filter((r) => !s || String(label(activeTab, r)).toLowerCase().includes(s))
       .sort((a, b) => {
         const av = a[sort.key] ?? empty;
         const bv = b[sort.key] ?? empty;
@@ -105,7 +108,7 @@ export default function SearchListTable({ args, source, data }) {
       }
       const header = [head, ...(activeTab === 'keywords' ? ['Type'] : []), 'Impressions', 'Clicks', 'CTR (%)', 'Avg. Position'];
       const lines = list.map((r) => [
-        label(activeTab, r.key),
+        label(activeTab, r),
         ...(activeTab === 'keywords' ? [r.branded ? 'Branded' : 'Non-branded'] : []),
         r.impressions,
         r.clicks,
@@ -218,14 +221,24 @@ export default function SearchListTable({ args, source, data }) {
             </thead>
             <tbody className="divide-y divide-surface-100">
               {rows.slice(0, limit).map((r) => (
-                <tr key={r.key} className="hover:bg-surface-50/70">
+                <tr
+                  key={r.key}
+                  className={activeTab === 'countries' ? 'cursor-pointer hover:bg-brand-50/40' : 'hover:bg-surface-50/70'}
+                  onClick={activeTab === 'countries' ? () => setGeoCountry(r) : undefined}
+                  title={activeTab === 'countries' ? `See ${label(activeTab, r)} by state and city` : undefined}
+                >
                   <td className="px-4 py-3 text-surface-800 max-w-[420px] truncate" title={String(r.key)}>
                     {activeTab === 'pages' ? (
                       <a href={r.key} target="_blank" rel="noreferrer" className="hover:text-brand-600 hover:underline">
                         {String(r.key).replace(/^https?:\/\/(www\.)?/, '')}
                       </a>
+                    ) : activeTab === 'countries' ? (
+                      <span className="inline-flex items-center gap-1 font-medium text-brand-700">
+                        {label(activeTab, r)}
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
                     ) : (
-                      label(activeTab, r.key)
+                      label(activeTab, r)
                     )}
                   </td>
                   {activeTab === 'keywords' && (
@@ -268,6 +281,7 @@ export default function SearchListTable({ args, source, data }) {
             Show more ({num(rows.length - limit)} left)
           </button>
         )}
+        {activeTab === 'countries' && rows.length > 0 && <p className="text-2xs text-surface-400">Click a country to see its states and cities.</p>}
         {activeTab === 'keywords' && (
           <p className="text-2xs text-surface-400">
             &ldquo;Branded ~&rdquo; = matched by a close spelling or the start of a brand word; hover to see why.
@@ -275,6 +289,8 @@ export default function SearchListTable({ args, source, data }) {
           </p>
         )}
       </div>
+
+      <CountryGeoModal country={geoCountry} onClose={() => setGeoCountry(null)} args={args} source={source} />
     </div>
   );
 }

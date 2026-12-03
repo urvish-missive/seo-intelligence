@@ -14,6 +14,12 @@ router.use('/workspaces/:workspaceId', requireAuth, requireWorkspace);
 
 // Agency Overview (multi-client / multi-website summary)
 router.get(
+  '/workspaces/:workspaceId/analytics/country-geo',
+  requirePermission('websites.view'),
+  (req, res, next) => analyticsController.getCountryGeoMulti(req, res, next)
+);
+
+router.get(
   '/workspaces/:workspaceId/analytics/agency-overview',
   requirePermission('websites.view'),
   (req, res, next) => analyticsController.getAgencyOverview(req, res, next)
@@ -114,6 +120,7 @@ for (const [path, handler] of [
   ['summary', 'getInsightsSummary'],
   ['queries', 'getInsightsQueries'],
   ['search-breakdown', 'getInsightsSearchBreakdown'],
+  ['country-geo', 'getInsightsCountryGeo'],
 ]) {
   router.get(
     `/workspaces/:workspaceId/websites/:websiteId/analytics/insights/${path}`,
