@@ -7,6 +7,7 @@ import GoogleClientFactory from './googleClient.factory.js';
 import { generateOAuthState, verifyOAuthState, encrypt } from '../../../utils/encryption.js';
 import { NotFoundError, BadRequestError, ForbiddenError } from '../../../middleware/errorHandler.js';
 import logger from '../../../utils/logger.js';
+import { env } from '../../../config/environment.js';
 
 export const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/userinfo.email',
@@ -15,11 +16,46 @@ export const GOOGLE_SCOPES = [
   'https://www.googleapis.com/auth/webmasters.readonly',
 ];
 
+const CALLBACK_PATH = '/api/v1/integrations/google/callback';
+const cleanOrigin = (u) => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
+
+/**
+ * The app address Google sign-in should return to: the one it was started
+ * from, if it is FRONTEND_URL or listed in PUBLIC_APP_URLS (e.g. the ngrok
+ * share link). Anything else falls back to FRONTEND_URL, so a sign-in can
+ * never be sent to an address you haven't approved.
+ */
+export function trustedAppOrigin(origin) {
+  const allowed = [env.FRONTEND_URL, ...String(env.PUBLIC_APP_URLS || '').split(',')].map(cleanOrigin).filter(Boolean);
+  const wanted = cleanOrigin(origin);
+  return allowed.includes(wanted) ? wanted : cleanOrigin(env.FRONTEND_URL);
+}
+
+/**
+ * Where Google sends the browser after "Allow". From localhost this stays
+ * GOOGLE_REDIRECT_URI; from a shared address it goes through that address
+ * (the dev server forwards /api to the backend), so it works on any device.
+ * Each address must be listed under "Authorised redirect URIs" in Google Cloud.
+ */
+export function redirectUriFor(appOrigin) {
+  return appOrigin === cleanOrigin(env.FRONTEND_URL) ? env.GOOGLE_REDIRECT_URI : `${appOrigin}${CALLBACK_PATH}`;
+}
+
+/** The app address stored in a sign-in's state, without failing on a bad state. */
+export function appOriginFromState(state) {
+  try {
+    return trustedAppOrigin(verifyOAuthState(state).appOrigin);
+  } catch {
+    return cleanOrigin(env.FRONTEND_URL);
+  }
+}
+
 export class GoogleAuthService {
   /**
    * Generate a Google OAuth2 authorization URL with cryptographic HMAC state.
+   * @param {string} [requestedOrigin] the app address the user is on
    */
-  async generateAuthorizationUrl(workspaceId, user) {
+  async generateAuthorizationUrl(workspaceId, user, requestedOrigin) {
     // Verify workspace exists and user is active member
     const membership = await prisma.membership.findUnique({
       where: {
@@ -35,12 +71,15 @@ export class GoogleAuthService {
       throw new ForbiddenError('You do not have access to this workspace');
     }
 
-    const oauth2Client = GoogleClientFactory.createOAuth2Client();
+    const appOrigin = trustedAppOrigin(requestedOrigin);
+    const oauth2Client = GoogleClientFactory.createOAuth2Client(redirectUriFor(appOrigin));
 
-    // Generate signed HMAC state parameter containing workspaceId and userId
+    // Generate signed HMAC state parameter containing workspaceId, userId and
+    // the app address to return to (signed, so it can't be changed on the way)
     const state = generateOAuthState({
       workspaceId,
       userId: user.id,
+      appOrigin,
     });
 
     const authUrl = oauth2Client.generateAuthUrl({
@@ -74,8 +113,9 @@ export class GoogleAuthService {
       throw new NotFoundError('Target workspace not found.');
     }
 
-    // 2. Exchange authorization code for tokens
-    const oauth2Client = GoogleClientFactory.createOAuth2Client();
+    // 2. Exchange authorization code for tokens (same redirect address as the start)
+    const appOrigin = trustedAppOrigin(statePayload.appOrigin);
+    const oauth2Client = GoogleClientFactory.createOAuth2Client(redirectUriFor(appOrigin));
     let tokens;
     try {
       const response = await oauth2Client.getToken(code);

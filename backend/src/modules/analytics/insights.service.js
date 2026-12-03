@@ -10,6 +10,7 @@ import prisma from '../../config/database.js';
 import { BadRequestError, NotFoundError } from '../../middleware/errorHandler.js';
 import GoogleClientFactory from '../integrations/google/googleClient.factory.js';
 import logger from '../../utils/logger.js';
+import { brandTermsFor, brandMatcher } from './brandQuery.js';
 
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const GA4_TIMEOUT_MS = 25000;
@@ -131,11 +132,9 @@ export class InsightsService {
         ...(filter ? { dimensionFilter: filter } : {}),
         ...(orderBys ? { orderBys } : {}),
       };
-      const client = await GoogleClientFactory.getAnalyticsDataClient(connection.googleAccount);
-
       let timer;
       const res = await Promise.race([
-        client.properties.runReport({ property, requestBody }),
+        GoogleClientFactory.runGA4Report(connection.googleAccount, property, requestBody, { timeoutMs: GA4_TIMEOUT_MS }),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error('GA4 took too long to respond. Try again in a moment.')), GA4_TIMEOUT_MS);
         }),
@@ -503,6 +502,8 @@ export class InsightsService {
   async getPages(workspaceId, websiteId, range) {
     const ctx = await this.resolveContext(workspaceId, websiteId, range);
     const { startDate, endDate } = ctx;
+    // Warm the page-by-month GA4 reports so a page's modal opens instantly
+    Object.values(this.pageMonthlyGA4(workspaceId, websiteId, startDate, endDate)).forEach((p) => p.catch(() => {}));
     const aiFilter = {
       filter: { fieldName: 'sessionSource', stringFilter: { matchType: 'PARTIAL_REGEXP', value: AI_SOURCE_REGEX, caseSensitive: false } },
     };
@@ -671,7 +672,121 @@ export class InsightsService {
     };
   }
 
+  // ─── Search queries: branded vs non-branded ─────────────────────────────
+
+  /**
+   * Query-by-query search performance from stored Search Console (or Bing)
+   * rows, split into branded and non-branded using the website's brand words.
+   * @param {'gsc'|'bing'} source
+   */
+  async getQueries(workspaceId, websiteId, range, source = 'gsc') {
+    const ctx = await this.resolveContext(workspaceId, websiteId, range);
+    const { startDate, endDate } = ctx;
+    const website = await prisma.website.findFirst({ where: { id: websiteId }, select: { name: true, domain: true, brandKeywords: true } });
+    const { terms, custom } = brandTermsFor(website);
+    const match = brandMatcher(terms);
+
+    const where = { websiteId, date: { gte: startDate, lte: endDate } };
+    const rows =
+      source === 'bing'
+        ? (await prisma.bingQueryMetric.findMany({ where, select: { date: true, query: true, clicks: true, impressions: true, avgImpressionPosition: true } })).map(
+            (r) => ({ date: r.date, query: r.query, clicks: r.clicks, impressions: r.impressions, avgPosition: r.avgImpressionPosition })
+          )
+        : await prisma.gSCQueryMetric.findMany({ where, select: { date: true, query: true, clicks: true, impressions: true, avgPosition: true } });
+
+    const blank = () => ({ clicks: 0, impressions: 0, posSum: 0, posImp: 0, queries: new Set() });
+    const totals = { branded: blank(), nonBranded: blank() };
+    const months = new Map();
+    const queries = new Map();
+    for (const r of rows) {
+      const q = String(r.query || '').trim().toLowerCase();
+      if (!q) continue;
+      const hit = match(q);
+      const bucket = hit ? 'branded' : 'nonBranded';
+      const t = totals[bucket];
+      t.clicks += r.clicks;
+      t.impressions += r.impressions;
+      t.posSum += (r.avgPosition || 0) * r.impressions;
+      t.posImp += r.impressions;
+      t.queries.add(q);
+
+      const ym = r.date.slice(0, 7);
+      if (!months.has(ym)) months.set(ym, { month: ym, brandedClicks: 0, nonBrandedClicks: 0, brandedImpressions: 0, nonBrandedImpressions: 0 });
+      const m = months.get(ym);
+      m[`${bucket}Clicks`] += r.clicks;
+      m[`${bucket}Impressions`] += r.impressions;
+
+      if (!queries.has(q)) queries.set(q, { query: q, branded: !!hit, matchedBy: hit, clicks: 0, impressions: 0, posSum: 0, posImp: 0 });
+      const e = queries.get(q);
+      e.clicks += r.clicks;
+      e.impressions += r.impressions;
+      e.posSum += (r.avgPosition || 0) * r.impressions;
+      e.posImp += r.impressions;
+    }
+
+    const shape = (t) => ({
+      clicks: t.clicks,
+      impressions: t.impressions,
+      ctr: t.impressions ? round((t.clicks / t.impressions) * 100, 2) : null,
+      position: t.posImp ? round(t.posSum / t.posImp, 1) : null,
+      queries: t.queries.size,
+    });
+    const allClicks = totals.branded.clicks + totals.nonBranded.clicks;
+    const allImpr = totals.branded.impressions + totals.nonBranded.impressions;
+    const list = [...queries.values()]
+      .map((e) => ({
+        query: e.query,
+        branded: e.branded,
+        matchedBy: e.matchedBy,
+        clicks: e.clicks,
+        impressions: e.impressions,
+        ctr: e.impressions ? round((e.clicks / e.impressions) * 100, 2) : null,
+        position: e.posImp ? round(e.posSum / e.posImp, 1) : null,
+      }))
+      .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
+
+    return {
+      ...ctx,
+      source,
+      brand: { terms, custom },
+      dataFrom: rows.length ? rows.reduce((a, r) => (r.date < a ? r.date : a), rows[0].date) : null,
+      totals: {
+        branded: { ...shape(totals.branded), clickShare: allClicks ? round((totals.branded.clicks / allClicks) * 100, 1) : 0, impressionShare: allImpr ? round((totals.branded.impressions / allImpr) * 100, 1) : 0 },
+        nonBranded: { ...shape(totals.nonBranded), clickShare: allClicks ? round((totals.nonBranded.clicks / allClicks) * 100, 1) : 0, impressionShare: allImpr ? round((totals.nonBranded.impressions / allImpr) * 100, 1) : 0 },
+      },
+      monthly: [...months.values()].sort((a, b) => a.month.localeCompare(b.month)),
+      queries: list.slice(0, 1000),
+      totalQueries: list.length,
+    };
+  }
+
   // ─── One page, month by month (page detail modal) ───────────────────────
+
+  /**
+   * The three GA4 reports behind the page modal, for ALL pages at once
+   * (pagePath × yearMonth). this.ga4 caches them for an hour, so they are
+   * fetched once per website + period and every page reads from them.
+   * Started in the background when the Page performance table loads.
+   */
+  pageMonthlyGA4(workspaceId, websiteId, startDate, endDate) {
+    const q = (opts) => this.ga4(workspaceId, websiteId, startDate, endDate, { limit: 100000, ...opts });
+    return {
+      main: q({
+        dimensions: ['yearMonth', 'pagePath'],
+        metrics: ['screenPageViews', 'sessions', 'engagedSessions', 'userEngagementDuration', 'totalUsers', 'keyEvents'],
+      }),
+      scroll: q({
+        dimensions: ['yearMonth', 'pagePath'],
+        metrics: ['eventCount'],
+        filter: { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'scroll' } } },
+      }),
+      ai: q({
+        dimensions: ['yearMonth', 'landingPage'],
+        metrics: ['sessions'],
+        filter: { filter: { fieldName: 'sessionSource', stringFilter: { matchType: 'PARTIAL_REGEXP', value: AI_SOURCE_REGEX, caseSensitive: false } } },
+      }),
+    };
+  }
 
   async getPageMonthly(workspaceId, websiteId, range, rawPath) {
     const ctx = await this.resolveContext(workspaceId, websiteId, range);
@@ -694,14 +809,6 @@ export class InsightsService {
     }
     const m = (date) => months.get(date.slice(0, 7));
 
-    // GA4 page paths may carry a trailing slash or query string
-    const escaped = path === '/' ? '' : path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pathRegex = `^${escaped}/?(\\?.*)?$`;
-    const pageFilter = (field) => ({ filter: { fieldName: field, stringFilter: { matchType: 'FULL_REGEXP', value: pathRegex, caseSensitive: false } } });
-    const and = (...exprs) => ({ andGroup: { expressions: exprs } });
-    const aiSource = { filter: { fieldName: 'sessionSource', stringFilter: { matchType: 'PARTIAL_REGEXP', value: AI_SOURCE_REGEX, caseSensitive: false } } };
-    const scrollEvent = { filter: { fieldName: 'eventName', stringFilter: { matchType: 'EXACT', value: 'scroll' } } };
-
     // Stored URLs are full URLs: narrow in SQL, then match exactly after normalising
     const urlWhere = {
       websiteId,
@@ -710,22 +817,14 @@ export class InsightsService {
     };
     const settle = (p) => p.then((v) => ({ ok: true, v })).catch((e) => ({ ok: false, e }));
 
+    // GA4: every page × month in three shared, cached reports (see
+    // pageMonthlyGA4), so opening another page's modal needs no new GA4 call.
+    const onlyThisPage = (rows, field) => rows.filter((r) => normalisePath(r[field]) === path);
+    const ga4Reports = this.pageMonthlyGA4(workspaceId, websiteId, startDate, endDate);
     const [ga4Main, ga4Scroll, ga4Ai, gscRows, bingRows, clarityRows] = await Promise.all([
-      settle(this.ga4(workspaceId, websiteId, startDate, endDate, {
-        dimensions: ['yearMonth'],
-        metrics: ['screenPageViews', 'sessions', 'engagedSessions', 'userEngagementDuration', 'totalUsers', 'keyEvents'],
-        filter: pageFilter('pagePath'),
-      })),
-      settle(this.ga4(workspaceId, websiteId, startDate, endDate, {
-        dimensions: ['yearMonth'],
-        metrics: ['eventCount'],
-        filter: and(pageFilter('pagePath'), scrollEvent),
-      })),
-      settle(this.ga4(workspaceId, websiteId, startDate, endDate, {
-        dimensions: ['yearMonth'],
-        metrics: ['sessions'],
-        filter: and(pageFilter('landingPage'), aiSource),
-      })),
+      settle(ga4Reports.main.then((rows) => onlyThisPage(rows, 'pagePath'))),
+      settle(ga4Reports.scroll.then((rows) => onlyThisPage(rows, 'pagePath'))),
+      settle(ga4Reports.ai.then((rows) => onlyThisPage(rows, 'landingPage'))),
       prisma.gSCPageMetric.findMany({ where: urlWhere, select: { date: true, page: true, clicks: true, impressions: true, avgPosition: true } }),
       prisma.bingPageMetric.findMany({ where: urlWhere, select: { date: true, page: true, clicks: true, impressions: true } }),
       prisma.clarityPageMetric.findMany({

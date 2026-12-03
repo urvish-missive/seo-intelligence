@@ -12,7 +12,7 @@ export class GoogleClientFactory {
   /**
    * Create an unauthenticated OAuth2 client for authorization URLs and code exchanges.
    */
-  static createOAuth2Client() {
+  static createOAuth2Client(redirectUri = env.GOOGLE_REDIRECT_URI) {
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
       throw new BadRequestError(
         'Google OAuth credentials missing. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in backend/.env to connect Google Analytics & Search Console.'
@@ -22,7 +22,7 @@ export class GoogleClientFactory {
     return new google.auth.OAuth2(
       env.GOOGLE_CLIENT_ID,
       env.GOOGLE_CLIENT_SECRET,
-      env.GOOGLE_REDIRECT_URI
+      redirectUri
     );
   }
 
@@ -127,6 +127,25 @@ export class GoogleClientFactory {
   static async getAnalyticsDataClient(googleAccount) {
     const auth = await this.getAuthenticatedClient(googleAccount);
     return google.analyticsdata({ version: 'v1beta', auth });
+  }
+
+  /**
+   * GA4 Data API runReport as one direct request on the account's OAuth client.
+   * Much faster for live dashboard queries than the generated googleapis
+   * client, whose calls were taking 8–45 s here against ~1 s for the same
+   * request sent directly. Returns { data } like the googleapis client.
+   */
+  static async runGA4Report(googleAccount, property, requestBody, { timeoutMs = 30000 } = {}) {
+    const auth = await this.getAuthenticatedClient(googleAccount);
+    const name = property.startsWith('properties/') ? property : `properties/${property}`;
+    const res = await auth.request({
+      url: `https://analyticsdata.googleapis.com/v1beta/${name}:runReport`,
+      method: 'POST',
+      data: requestBody,
+      timeout: timeoutMs,
+      retry: false,
+    });
+    return { data: res.data };
   }
 
   /**

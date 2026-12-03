@@ -2,13 +2,14 @@
 // Small shared pieces for the Integrations tabs.
 
 import React from 'react';
-import { BarChart3, Search, Zap, Globe } from 'lucide-react';
+import { BarChart3, Search, Zap, Globe, Mail } from 'lucide-react';
 
 export const TOOLS = [
   { type: 'GA4', name: 'Google Analytics 4', short: 'GA4', icon: BarChart3, tint: 'bg-blue-50 text-blue-700' },
   { type: 'GSC', name: 'Google Search Console', short: 'Search Console', icon: Search, tint: 'bg-emerald-50 text-emerald-700' },
   { type: 'CLARITY', name: 'Microsoft Clarity', short: 'Clarity', icon: Zap, tint: 'bg-purple-50 text-purple-700' },
   { type: 'BING', name: 'Bing Webmaster Tools', short: 'Bing', icon: Globe, tint: 'bg-cyan-50 text-cyan-700' },
+  { type: 'EMAIL', name: 'Email (SMTP)', short: 'Email', icon: Mail, tint: 'bg-indigo-50 text-indigo-700' },
 ];
 export const toolOf = (type) => TOOLS.find((t) => t.type === type);
 

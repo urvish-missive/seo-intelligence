@@ -177,6 +177,9 @@ export class WebsiteService {
         ...(data.description !== undefined ? { description: data.description } : {}),
         ...(data.timezone ? { timezone: data.timezone } : {}),
         ...(data.status ? { status: data.status } : {}),
+        ...(data.brandKeywords !== undefined
+          ? { brandKeywords: data.brandKeywords === null ? null : JSON.stringify([...new Set(data.brandKeywords.map((k) => k.toLowerCase()))]) }
+          : {}),
       },
     });
 

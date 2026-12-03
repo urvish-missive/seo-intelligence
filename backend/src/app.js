@@ -21,6 +21,7 @@ import websiteRoutes from './modules/websites/website.routes.js';
 import integrationRoutes from './modules/integrations/integrations.routes.js';
 import clarityRoutes from './modules/integrations/clarity/clarity.routes.js';
 import bingRoutes from './modules/integrations/bing/bing.routes.js';
+import emailRoutes from './modules/email/email.routes.js';
 import analyticsRoutes from './modules/analytics/analytics.routes.js';
 import syncRoutes from './modules/sync/sync.routes.js';
 import seoAnalysisRoutes from './modules/seo-analysis/routes/seo-analysis.routes.js';
@@ -86,6 +87,7 @@ export function createApp() {
   app.use('/api/v1', integrationRoutes);
   app.use('/api/v1', clarityRoutes);
   app.use('/api/v1', bingRoutes);
+  app.use('/api/v1', emailRoutes);
   app.use('/api/v1', analyticsRoutes);
   app.use('/api/v1', syncRoutes);
   app.use('/api/v1', seoAnalysisRoutes);

@@ -197,6 +197,7 @@ model Workspace {
   seoReports         SEOReport[]
   reportSchedules    ReportSchedule[]
   reportBranding     ReportBranding?
+  emailConfig        WorkspaceEmailConfig?
 
   @@map("workspaces")
   @@index([slug])
@@ -406,6 +407,8 @@ model Website {
   domain      String        @db.VarChar(255)
   url         String?       @db.VarChar(2048)
   description String?       @db.Text
+  // Brand words for branded vs non-branded search queries (JSON array); null = defaults from domain/name
+  brandKeywords String?     @db.Text
   timezone    String        @default("UTC") @db.VarChar(50)
   status      WebsiteStatus @default(ACTIVE)
   createdById String?
@@ -1771,4 +1774,30 @@ model BingPageMetric {
   @@unique([websiteId, date, page(length: 500)])
   @@map("bing_page_metrics")
   @@index([websiteId, date])
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// WORKSPACE EMAIL (SMTP) CONFIGURATION
+// ─────────────────────────────────────────────────────────────────────
+
+model WorkspaceEmailConfig {
+  id                String    @id @default(uuid())
+  workspaceId       String    @unique
+  provider          String    @default("SMTP") @db.VarChar(30)
+  host              String    @db.VarChar(255)
+  port              Int       @default(587)
+  secure            Boolean   @default(false)
+  username          String    @db.VarChar(255)
+  encryptedPassword String    @db.Text
+  fromName          String    @default("Missive SEO Intelligence") @db.VarChar(120)
+  fromEmail         String    @db.VarChar(255)
+  isEnabled         Boolean   @default(true)
+  lastVerifiedAt    DateTime?
+  lastError         String?   @db.Text
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("workspace_email_configs")
 }

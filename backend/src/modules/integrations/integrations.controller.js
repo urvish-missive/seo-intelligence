@@ -1,7 +1,7 @@
 // backend/src/modules/integrations/integrations.controller.js
 // Controller for Google OAuth, property discovery, website binding, and manual data sync.
 
-import googleAuthService from './google/googleAuth.service.js';
+import googleAuthService, { appOriginFromState } from './google/googleAuth.service.js';
 import ga4AdminService from './ga4/ga4Admin.service.js';
 import gscAdminService from './gsc/gscAdmin.service.js';
 import websiteIntegrationService from './websiteIntegration.service.js';
@@ -17,7 +17,8 @@ import logger from '../../utils/logger.js';
 export async function getGoogleAuthUrl(req, res, next) {
   try {
     const { workspaceId } = req.params;
-    const result = await googleAuthService.generateAuthorizationUrl(workspaceId, req.user);
+    // ?origin= is the app address the user is on (localhost or the share link)
+    const result = await googleAuthService.generateAuthorizationUrl(workspaceId, req.user, req.query.origin);
     return ApiResponse.success(res, result, 'Google OAuth URL generated successfully');
   } catch (err) {
     next(err);
@@ -29,19 +30,21 @@ export async function getGoogleAuthUrl(req, res, next) {
  */
 export async function handleGoogleCallback(req, res) {
   const { code, state, error } = req.query;
+  // Back to the app address the sign-in started from (signed in the state)
+  const appUrl = appOriginFromState(state);
 
   if (error) {
     logger.warn(`Google OAuth consent denied or failed: ${error}`);
-    return res.redirect(`${env.FRONTEND_URL}/settings/integrations?error=${encodeURIComponent(error)}`);
+    return res.redirect(`${appUrl}/settings/integrations?error=${encodeURIComponent(error)}`);
   }
 
   try {
     await googleAuthService.handleCallback(code, state);
-    return res.redirect(`${env.FRONTEND_URL}/settings/integrations?google_connected=true`);
+    return res.redirect(`${appUrl}/settings/integrations?google_connected=true`);
   } catch (err) {
     logger.error(`Google OAuth callback failed: ${err.message}`);
     return res.redirect(
-      `${env.FRONTEND_URL}/settings/integrations?error=${encodeURIComponent(err.message)}`
+      `${appUrl}/settings/integrations?error=${encodeURIComponent(err.message)}`
     );
   }
 }

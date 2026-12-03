@@ -9,9 +9,10 @@ import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { CheckCircle2, AlertTriangle, ExternalLink, ShieldCheck, RefreshCw, X, KeyRound, Building2 } from 'lucide-react';
-import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
+import { selectActiveWorkspace, selectCurrentUser } from '../../features/auth/authSlice.js';
 import { useGetGoogleAccountsQuery, useGetClarityConnectionsQuery } from '../../features/integrations/integrationsApi.js';
 import { useGetBingAccountsQuery } from '../../features/integrations/bingApi.js';
+import { useGetEmailConfigQuery } from '../../features/integrations/emailApi.js';
 import { useGetWebsitesQuery } from '../../features/websites/websitesApi.js';
 import Modal from '../../components/common/Modal.jsx';
 import AccountsTab from '../../features/integrations/components/AccountsTab.jsx';
@@ -24,6 +25,7 @@ const TABS = [
 
 export default function IntegrationsPage() {
   const workspace = useSelector(selectActiveWorkspace);
+  const currentUser = useSelector(selectCurrentUser);
   const workspaceId = workspace?.id;
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get('tab') === 'websites' ? 'websites' : 'accounts';
@@ -38,17 +40,20 @@ export default function IntegrationsPage() {
   const googleQ = useGetGoogleAccountsQuery(workspaceId, skip);
   const clarityQ = useGetClarityConnectionsQuery(workspaceId, skip);
   const bingQ = useGetBingAccountsQuery(workspaceId, skip);
+  const emailQ = useGetEmailConfigQuery(workspaceId, skip);
 
   const websites = websitesQ.data?.data || [];
   const googleAccounts = googleQ.data?.data || [];
   const clarityConnections = clarityQ.data?.data || [];
   const bingAccounts = bingQ.data?.data || [];
+  const emailConfig = emailQ.data?.data || null;
 
   const refreshAll = () => {
     websitesQ.refetch();
     googleQ.refetch();
     clarityQ.refetch();
     bingQ.refetch();
+    emailQ.refetch();
   };
   const setTab = (id) => setSearchParams(id === 'accounts' ? {} : { tab: id });
   const clearGoogleParams = () => setSearchParams(tab === 'accounts' ? {} : { tab });
@@ -104,7 +109,9 @@ export default function IntegrationsPage() {
             <Icon className="w-4 h-4" />
             {label}
             <span className={`text-2xs px-1.5 py-0.5 rounded-full ${tab === id ? 'bg-brand-50 text-brand-700' : 'bg-surface-100 text-surface-500'}`}>
-              {id === 'accounts' ? googleAccounts.length + clarityConnections.length + bingAccounts.length : websites.length}
+              {id === 'accounts'
+                ? googleAccounts.length + clarityConnections.length + bingAccounts.length + (emailConfig?.configured ? 1 : 0)
+                : websites.length}
             </span>
           </button>
         ))}
@@ -133,7 +140,9 @@ export default function IntegrationsPage() {
           googleAccounts={googleAccounts}
           clarityConnections={clarityConnections}
           bingAccounts={bingAccounts}
-          loading={googleQ.isLoading || clarityQ.isLoading || bingQ.isLoading}
+          emailConfig={emailConfig}
+          defaultUserEmail={currentUser?.email}
+          loading={googleQ.isLoading || clarityQ.isLoading || bingQ.isLoading || emailQ.isLoading}
           onNotice={setNotice}
           onGoogleSetupNeeded={() => setGoogleSetupOpen(true)}
         />

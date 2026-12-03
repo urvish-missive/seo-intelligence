@@ -22,6 +22,8 @@ const envSchema = z.object({
 
   // CORS Origins (comma-separated or single)
   CORS_ORIGINS: z.string().optional(),
+  // Extra public addresses of the app (e.g. the ngrok share link), comma-separated
+  PUBLIC_APP_URLS: z.string().optional(),
 
   // JWT
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
@@ -66,6 +68,15 @@ const envSchema = z.object({
   // Reports & File Storage
   REPORTS_DIR: z.string().default('./storage/reports'),
   FILE_STORAGE_PATH: z.string().default('./storage/reports'),
+
+  // Email / SMTP (optional global defaults; workspaces can also configure their own SMTP)
+  SMTP_HOST: z.string().trim().optional(),
+  SMTP_PORT: z.string().default('587').transform(Number),
+  SMTP_SECURE: z.string().default('false').transform(v => v === 'true'),
+  SMTP_USER: z.string().trim().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_FROM_NAME: z.string().trim().default('Missive SEO Intelligence'),
+  SMTP_FROM_EMAIL: z.string().trim().optional(),
 });
 
 function loadEnvironment() {

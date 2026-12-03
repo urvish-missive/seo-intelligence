@@ -7,7 +7,10 @@ export const integrationsApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     // Google Auth URL
     getGoogleAuthUrl: builder.query({
-      query: (workspaceId) => `/workspaces/${workspaceId}/integrations/google/auth-url`,
+      // Tell the backend which address we're on, so Google returns here
+      // (localhost or the shared link) instead of always to localhost
+      query: (workspaceId) =>
+        `/workspaces/${workspaceId}/integrations/google/auth-url?origin=${encodeURIComponent(window.location.origin)}`,
     }),
 
     // Workspace Google Accounts

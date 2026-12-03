@@ -9,6 +9,7 @@ import { useLazyGetGoogleAuthUrlQuery, useDisconnectGoogleAccountMutation, useDi
 import { useCreateBingAccountMutation, useUpdateBingAccountMutation, useDeleteBingAccountMutation } from '../bingApi.js';
 import { useConfirm } from '../../../components/common/ConfirmDialog.jsx';
 import ConnectClarityModal from './ConnectClarityModal.jsx';
+import EmailSmtpModal from './EmailSmtpModal.jsx';
 import { StatusPill, ToolIcon, UsedBy, AccountFormDialog, errorText, timeAgo } from './integrationUi.jsx';
 
 function Section({ type, title, subtitle, addLabel, onAdd, adding, children, count }) {
@@ -54,7 +55,7 @@ function Row({ title, meta, status, usedBy, actions }) {
 
 const Empty = ({ text }) => <p className="px-5 py-6 text-center text-sm text-surface-500">{text}</p>;
 
-export default function AccountsTab({ workspaceId, websites, googleAccounts, clarityConnections, bingAccounts, loading, onNotice, onGoogleSetupNeeded }) {
+export default function AccountsTab({ workspaceId, websites, googleAccounts, clarityConnections, bingAccounts, emailConfig, defaultUserEmail, loading, onNotice, onGoogleSetupNeeded }) {
   const confirm = useConfirm();
   const [triggerAuthUrl, { isFetching: startingGoogle }] = useLazyGetGoogleAuthUrlQuery();
   const [disconnectGoogle] = useDisconnectGoogleAccountMutation();
@@ -64,6 +65,7 @@ export default function AccountsTab({ workspaceId, websites, googleAccounts, cla
   const [updateBing] = useUpdateBingAccountMutation();
   const [deleteBing] = useDeleteBingAccountMutation();
   const [clarityAddOpen, setClarityAddOpen] = useState(false);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [dialog, setDialog] = useState(null); // AccountFormDialog props
 
   // Which websites (and tools) use each Google account / Clarity project
@@ -326,6 +328,63 @@ export default function AccountsTab({ workspaceId, websites, googleAccounts, cla
       </Section>
 
       <ConnectClarityModal isOpen={clarityAddOpen} onClose={() => setClarityAddOpen(false)} workspaceId={workspaceId} />
+
+      {/* Email / SMTP */}
+      <Section
+        type="EMAIL"
+        title="Email integration (SMTP)"
+        subtitle="Outgoing mail server for automatic team member invitations"
+        addLabel={emailConfig?.hasWorkspaceConfig ? 'Edit SMTP' : 'Configure SMTP'}
+        onAdd={() => setEmailModalOpen(true)}
+        count={emailConfig?.configured ? 1 : 0}
+      >
+        {loading ? (
+          <Empty text="Loading…" />
+        ) : !emailConfig?.configured && !emailConfig?.hasWorkspaceConfig ? (
+          <Empty text="No SMTP server configured yet. Configure Gmail, Outlook, or custom SMTP to send team invitations by email." />
+        ) : (
+          <ul className="divide-y divide-surface-100">
+            {(() => {
+              const activeCfg = emailConfig.workspaceConfig || emailConfig.envConfig;
+              const isWorkspace = Boolean(emailConfig.workspaceConfig);
+              const isActive = emailConfig.configured;
+              return (
+                <Row
+                  title={`${activeCfg.fromName} <${activeCfg.fromEmail}>`}
+                  meta={`${activeCfg.host}:${activeCfg.port} · ${isWorkspace ? 'Workspace config' : '.env fallback'}${activeCfg.lastVerifiedAt ? ` · verified ${timeAgo(activeCfg.lastVerifiedAt)}` : ''}`}
+                  usedBy={[{ websiteId: 'members', domain: 'Team Invitations', tool: isWorkspace ? 'Encrypted SMTP' : 'Server .env' }]}
+                  status={
+                    <StatusPill
+                      connected={isActive}
+                      tone={activeCfg.lastError ? 'warn' : isActive ? 'good' : 'off'}
+                      label={activeCfg.lastError ? 'Check SMTP' : isActive ? 'Active' : 'Disabled'}
+                    />
+                  }
+                  actions={
+                    <button
+                      type="button"
+                      className="btn-secondary btn-sm"
+                      onClick={() => setEmailModalOpen(true)}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Manage</span>
+                    </button>
+                  }
+                />
+              );
+            })()}
+          </ul>
+        )}
+      </Section>
+
+      <EmailSmtpModal
+        isOpen={emailModalOpen}
+        onClose={() => setEmailModalOpen(false)}
+        workspaceId={workspaceId}
+        emailConfig={emailConfig}
+        defaultUserEmail={defaultUserEmail}
+        onNotice={onNotice}
+      />
       <AccountFormDialog open={!!dialog} {...(dialog || { fields: [] })} onClose={() => setDialog(null)} />
     </div>
   );

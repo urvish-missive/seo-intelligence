@@ -39,6 +39,8 @@ import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import { useGetInsightsQuery } from '../../features/analytics/analyticsApi.js';
 import PageDetailModal from '../../features/analytics/components/PageDetailModal.jsx';
+import InsightsSummary from '../../features/analytics/components/InsightsSummary.jsx';
+import QueryPerformance from '../../features/analytics/components/QueryPerformance.jsx';
 
 const STORAGE_KEY = 'missive.insights.filters';
 const PALETTE = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#64748b', '#ef4444', '#84cc16', '#a855f7', '#14b8a6'];
@@ -54,10 +56,12 @@ const PERIODS = [
 ];
 
 const SECTIONS = [
+  { id: 'summary', label: 'Summary', icon: Sparkles },
   { id: 'visitors', label: 'New vs returning', icon: Users },
   { id: 'forms', label: 'Forms', icon: FileInput },
   { id: 'ai', label: 'AI visitors', icon: Bot },
   { id: 'channels', label: 'Channels', icon: TrendingUp },
+  { id: 'queries', label: 'Search queries', icon: Search },
   { id: 'attention', label: 'Pages to fix', icon: Lightbulb },
   { id: 'pages', label: 'All pages', icon: Search },
 ];
@@ -871,10 +875,12 @@ export default function InsightsPage() {
         <div className="card p-10 text-center text-sm text-surface-500">Add a website to see insights.</div>
       ) : (
         <>
+          <InsightsSummary args={args} />
           <VisitorsSection args={args} />
           <FormsSection args={args} />
           <AiSection args={args} />
           <ChannelsSection args={args} />
+          <QueryPerformance args={args} />
           <AttentionSection query={pagesQuery} />
           <PagesSection query={pagesQuery} args={args} periodLabel={PERIODS.find((p) => p.id === period)?.label} />
         </>

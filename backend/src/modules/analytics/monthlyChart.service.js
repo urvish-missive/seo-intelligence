@@ -136,42 +136,50 @@ const SOURCES = {
 };
 
 // ─── Traffic filters for GA4 "All traffic" ─────────────────────────────────
-// Answered live from the GA4 Data API (the stored daily rows have no source
-// breakdown). Channel = GA4 default channel group, source = referring site.
+// The stored daily rows have no source breakdown, so these come from GA4.
+// GA4's response time swings a lot (1 s to 40 s+ for the same question), so
+// instead of one GA4 request per option we fetch ONE report per website and
+// period (month × channel group × source, cached for an hour and started in
+// the background) and work out every option from it. Switching options is
+// then instant. Channel = GA4 default channel group, source = referring site.
 
-const AI_SOURCE_REGEX =
-  'chatgpt|openai|perplexity|claude\\.ai|anthropic|gemini|bard\\.google|copilot|vertexaisearch|deepseek|meta\\.ai|grok|you\\.com|mistral';
-const channelIs = (value) => ({ filter: { fieldName: 'sessionDefaultChannelGroup', stringFilter: { matchType: 'EXACT', value } } });
-const sourceMatches = (value) => ({
-  filter: { fieldName: 'sessionSource', stringFilter: { matchType: 'PARTIAL_REGEXP', value, caseSensitive: false } },
-});
+const AI_SOURCE_RE =
+  /chatgpt|openai|perplexity|claude\.ai|anthropic|gemini|bard\.google|copilot|vertexaisearch|deepseek|meta\.ai|grok|you\.com|mistral/i;
 
 export const TRAFFIC_FILTERS = {
-  organic: { label: 'Organic Search', filter: channelIs('Organic Search') },
-  direct: { label: 'Direct', filter: channelIs('Direct') },
-  google: { label: 'Google', filter: sourceMatches('^(www\\.)?google(\\.|$)') },
-  gemini: { label: 'Gemini', filter: sourceMatches('gemini|bard\\.google') },
-  chatgpt: { label: 'ChatGPT', filter: sourceMatches('chatgpt|openai') },
-  bing: { label: 'Bing', filter: sourceMatches('^(www\\.|cn\\.)?bing(\\.|$)') },
-  claude: { label: 'Claude', filter: sourceMatches('claude\\.ai|anthropic|^claude$') },
-  duckduckgo: { label: 'DuckDuckGo', filter: sourceMatches('duckduckgo') },
-  ai: { label: 'AI Assistant', filter: sourceMatches(AI_SOURCE_REGEX), help: 'All AI tools: ChatGPT, Gemini, Claude, Perplexity, Copilot and others' },
+  organic: { label: 'Organic Search', match: (ch) => ch === 'Organic Search' },
+  direct: { label: 'Direct', match: (ch) => ch === 'Direct' },
+  google: { label: 'Google', match: (_, src) => /^(www\.)?google(\.|$)/i.test(src) },
+  gemini: { label: 'Gemini', match: (_, src) => /gemini|bard\.google/i.test(src) },
+  chatgpt: { label: 'ChatGPT', match: (_, src) => /chatgpt|openai/i.test(src) },
+  bing: { label: 'Bing', match: (_, src) => /^(www\.|cn\.)?bing(\.|$)/i.test(src) },
+  claude: { label: 'Claude', match: (_, src) => /claude\.ai|anthropic|^claude$/i.test(src) },
+  duckduckgo: { label: 'DuckDuckGo', match: (_, src) => /duckduckgo/i.test(src) },
+  ai: {
+    label: 'AI Assistant',
+    match: (_, src) => AI_SOURCE_RE.test(src),
+    help: 'All AI tools: ChatGPT, Gemini, Claude, Perplexity, Copilot and others',
+  },
 };
 
-/** GA4 API metric(s) behind each GA4 "All traffic" metric when a traffic filter is on. */
-const GA4_LIVE_METRICS = {
-  totalUsers: { metrics: ['totalUsers'] },
-  newUsers: { metrics: ['newUsers'] },
-  activeUsers: { metrics: ['activeUsers'] },
-  sessions: { metrics: ['sessions'] },
-  organicSessions: { metrics: ['sessions'], extraFilter: channelIs('Organic Search') },
-  engagedSessions: { metrics: ['engagedSessions'] },
-  screenPageViews: { metrics: ['screenPageViews'] },
-  conversions: { metrics: ['keyEvents'] },
-  engagementRate: { metrics: ['engagementRate'], scale: 100 },
-  bounceRate: { metrics: ['bounceRate'], scale: 100 },
-  avgEngagementTimeSec: { metrics: ['userEngagementDuration', 'activeUsers'], ratio: true },
+/** GA4 metrics fetched in the breakdown report (all additive). */
+const BREAKDOWN_METRICS = ['totalUsers', 'newUsers', 'activeUsers', 'sessions', 'engagedSessions', 'screenPageViews', 'keyEvents', 'userEngagementDuration'];
+
+/** Each GA4 "All traffic" metric from a month's summed breakdown totals. */
+const TRAFFIC_METRIC_VALUE = {
+  totalUsers: (t) => t.totalUsers,
+  newUsers: (t) => t.newUsers,
+  activeUsers: (t) => t.activeUsers,
+  sessions: (t) => t.sessions,
+  organicSessions: (t) => t.organicSessions,
+  engagedSessions: (t) => t.engagedSessions,
+  screenPageViews: (t) => t.screenPageViews,
+  conversions: (t) => t.keyEvents,
+  engagementRate: (t) => (t.sessions ? round((t.engagedSessions / t.sessions) * 100) : 0),
+  bounceRate: (t) => (t.sessions ? round((1 - t.engagedSessions / t.sessions) * 100) : 0),
+  avgEngagementTimeSec: (t) => (t.activeUsers ? round(t.userEngagementDuration / t.activeUsers, 0) : 0),
 };
+const BREAKDOWN_TIMEOUT_MS = 90000;
 
 const MONTH_RE = /^\d{4}-\d{2}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -293,7 +301,11 @@ export class MonthlyChartService {
     const months = monthsBetween(startDate, endDate);
     if (months.length > MAX_MONTHS) throw new BadRequestError(`Choose a range of ${MAX_MONTHS} months or fewer.`);
 
-    // GA4 "All traffic" narrowed to one channel/source: answered live by GA4
+    // Start the traffic breakdown in the background on any GA4 chart, so
+    // picking a Traffic option afterwards is instant
+    if (source === 'ga4' && segment === 'none') this.trafficBreakdown(workspaceId, websiteId, startDate, endDate).catch(() => {});
+
+    // GA4 "All traffic" narrowed to one channel/source (from the breakdown report)
     const traffic = source === 'ga4' && segment === 'none' && opts.traffic ? opts.traffic : null;
     if (opts.traffic && !traffic) throw new BadRequestError('The traffic filter only works with GA4 and "All traffic".');
     if (traffic) {
@@ -435,45 +447,32 @@ export class MonthlyChartService {
 
   /**
    * GA4 month-by-month for one traffic channel/source (Organic Search, ChatGPT…),
-   * straight from the GA4 Data API. Cached for an hour per website/range/filter.
+   * worked out from the cached breakdown report.
    */
   async getGA4TrafficSeries({ workspaceId, website, src, metricKey, metric, traffic, startDate, endDate, months }) {
-    const live = GA4_LIVE_METRICS[metricKey];
-    if (!live) throw new BadRequestError(`${metric.label} can't be filtered by traffic source.`);
+    const valueOf = TRAFFIC_METRIC_VALUE[metricKey];
+    if (!valueOf) throw new BadRequestError(`${metric.label} can't be filtered by traffic source.`);
     const t = TRAFFIC_FILTERS[traffic];
-    const filter = live.extraFilter ? { andGroup: { expressions: [t.filter, live.extraFilter] } } : t.filter;
 
-    const cacheKey = ['traffic', website.id, startDate, endDate, metricKey, traffic].join('|');
-    let entry = liveCache.get(cacheKey);
-    if (!entry || Date.now() - entry.at > LIVE_CACHE_TTL_MS) {
-      entry = {
-        at: Date.now(),
-        promise: this.runGA4Report({ workspaceId, websiteId: website.id, startDate, endDate, metrics: live.metrics, filter }),
-      };
-      liveCache.set(cacheKey, entry);
-      entry.promise.catch(() => liveCache.delete(cacheKey));
-    }
-
-    let timer;
-    const rows = await Promise.race([
-      entry.promise,
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new BadRequestError('GA4 took too long to answer. Try again in a moment.')), 45000);
-      }),
-    ]).finally(() => clearTimeout(timer));
+    const rows = await this.trafficBreakdown(workspaceId, website.id, startDate, endDate);
     if (!rows) throw new BadRequestError('GA4 is not connected for this website, so traffic filters are not available.');
 
-    const scale = live.scale || 1;
+    const totals = new Map(months.map((ym) => [ym, Object.fromEntries([...BREAKDOWN_METRICS, 'organicSessions'].map((k) => [k, 0]))]));
+    for (const r of rows) {
+      if (!t.match(r.channel, r.source)) continue;
+      const m = totals.get(r.month);
+      if (!m) continue;
+      for (const k of BREAKDOWN_METRICS) m[k] += r[k];
+      if (r.channel === 'Organic Search') m.organicSessions += r.sessions;
+    }
+
     const series = months.map((ym) => {
       const expectedDays = daysCovered(ym, startDate, endDate);
-      const r = rows.get(ym);
-      let value = 0;
-      if (r) value = live.ratio ? (r[1] ? round(r[0] / r[1], 0) : 0) : round(r[0] * scale, scale === 1 && !metric.unit ? 0 : 2);
-      return { month: ym, value, daysWithData: expectedDays, expectedDays, partial: expectedDays < daysInMonth(ym) };
+      return { month: ym, value: valueOf(totals.get(ym)), daysWithData: expectedDays, expectedDays, partial: expectedDays < daysInMonth(ym) };
     });
 
     const values = series.map((p) => p.value);
-    const summable = metric.agg === 'sum' && !metric.users;
+    const summable = metric.agg === 'sum';
     return {
       website,
       source: 'ga4',
@@ -487,7 +486,9 @@ export class MonthlyChartService {
       metricLabel: metric.label,
       unit: metric.unit || null,
       lowerIsBetter: !!metric.lowerIsBetter,
-      usersMethod: metric.users ? 'ga4_monthly_unique' : null,
+      // Users are added up across the sources in the filter, so someone who came
+      // from two of them in one month counts twice (rare within one filter)
+      usersMethod: metric.users ? 'ga4_sum_of_sources' : null,
       csvMonths: 0,
       startDate,
       endDate,
@@ -502,8 +503,37 @@ export class MonthlyChartService {
     };
   }
 
-  /** GA4 runReport by yearMonth with a filter. Map<YYYY-MM, number[]> in metric order, or null if GA4 isn't connected. */
-  async runGA4Report({ workspaceId, websiteId, startDate, endDate, metrics, filter }) {
+  /**
+   * One GA4 report: month × channel group × source with BREAKDOWN_METRICS.
+   * Shared by every traffic option, cached for an hour; concurrent callers
+   * share one request. Returns rows, or null when GA4 isn't connected.
+   */
+  trafficBreakdown(workspaceId, websiteId, startDate, endDate) {
+    const cacheKey = ['breakdown', websiteId, startDate, endDate].join('|');
+    let entry = liveCache.get(cacheKey);
+    if (!entry || Date.now() - entry.at > LIVE_CACHE_TTL_MS) {
+      entry = { at: Date.now(), promise: this.fetchTrafficBreakdown(workspaceId, websiteId, startDate, endDate) };
+      liveCache.set(cacheKey, entry);
+      entry.promise.then(
+        (rows) => {
+          if (!rows) liveCache.delete(cacheKey);
+        },
+        (err) => {
+          liveCache.delete(cacheKey);
+          logger.warn(`GA4 traffic breakdown failed for website ${websiteId}: ${err.message}`);
+        }
+      );
+    }
+    return entry.promise.catch((err) => {
+      throw new BadRequestError(
+        /timeout|aborted/i.test(err.message)
+          ? 'GA4 is responding slowly right now. Try again in a moment.'
+          : `GA4 could not load the traffic breakdown: ${err.message}`
+      );
+    });
+  }
+
+  async fetchTrafficBreakdown(workspaceId, websiteId, startDate, endDate) {
     const connection = await prisma.integrationConnection.findFirst({
       where: { websiteId, workspaceId, integrationType: 'GA4' },
       include: { googleAccount: true },
@@ -511,26 +541,29 @@ export class MonthlyChartService {
     if (!connection?.googleAccount || !connection.selectedProperty || connection.googleAccount.status !== 'CONNECTED') {
       return null;
     }
-    const property = connection.selectedProperty.startsWith('properties/')
-      ? connection.selectedProperty
-      : `properties/${connection.selectedProperty}`;
-    const client = await GoogleClientFactory.getAnalyticsDataClient(connection.googleAccount);
-    const res = await client.properties.runReport({
-      property,
-      requestBody: {
+    const res = await GoogleClientFactory.runGA4Report(
+      connection.googleAccount,
+      connection.selectedProperty,
+      {
         dateRanges: [{ startDate, endDate }],
-        dimensions: [{ name: 'yearMonth' }],
-        metrics: metrics.map((name) => ({ name })),
-        dimensionFilter: filter,
-        limit: 1000,
+        dimensions: [{ name: 'yearMonth' }, { name: 'sessionDefaultChannelGroup' }, { name: 'sessionSource' }],
+        metrics: BREAKDOWN_METRICS.map((name) => ({ name })),
+        limit: 100000,
       },
-    });
-    const out = new Map();
-    for (const row of res.data?.rows || []) {
+      { timeoutMs: BREAKDOWN_TIMEOUT_MS }
+    );
+    return (res.data?.rows || []).map((row) => {
       const raw = row.dimensionValues[0].value;
-      out.set(`${raw.slice(0, 4)}-${raw.slice(4, 6)}`, row.metricValues.map((m) => Number(m.value) || 0));
-    }
-    return out;
+      const out = {
+        month: `${raw.slice(0, 4)}-${raw.slice(4, 6)}`,
+        channel: row.dimensionValues[1].value,
+        source: row.dimensionValues[2].value,
+      };
+      BREAKDOWN_METRICS.forEach((k, i) => {
+        out[k] = Number(row.metricValues[i].value) || 0;
+      });
+      return out;
+    });
   }
 
   /** Distinct values for the segment dropdown, busiest first. */
@@ -615,8 +648,7 @@ export class MonthlyChartService {
       limit: 100000,
     };
 
-    const client = await GoogleClientFactory.getAnalyticsDataClient(connection.googleAccount);
-    const res = await client.properties.runReport({ property, requestBody });
+    const res = await GoogleClientFactory.runGA4Report(connection.googleAccount, property, requestBody);
 
     const data = new Map();
     for (const row of res.data?.rows || []) {

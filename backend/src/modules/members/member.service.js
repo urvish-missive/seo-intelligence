@@ -13,8 +13,37 @@ import {
   ConflictError,
   AppError,
 } from '../../middleware/errorHandler.js';
+import { emailService } from '../email/email.service.js';
 
 export class MemberService {
+  /**
+   * Build the onboarding URL and send the invitation email via configured SMTP.
+   */
+  async _deliverInvitationEmail({ workspaceId, invitation, rawToken, actorUserId }) {
+    const baseUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+    const invitationLink = `${baseUrl}/accept-invitation?token=${rawToken}`;
+
+    let inviter = invitation.invitedBy;
+    if (actorUserId && (!inviter || inviter.id !== actorUserId)) {
+      inviter = await prisma.user.findUnique({
+        where: { id: actorUserId },
+        select: { id: true, name: true, email: true },
+      });
+    }
+
+    const emailDelivery = await emailService.sendInvitationEmail({
+      workspaceId,
+      workspaceName: invitation.workspace?.name || 'Workspace',
+      inviterName: inviter?.name || 'An administrator',
+      inviterEmail: inviter?.email || undefined,
+      recipientEmail: invitation.email,
+      roleName: invitation.role?.name || 'Member',
+      invitationLink,
+      expiresAt: invitation.expiresAt,
+    });
+
+    return { invitationLink, emailDelivery };
+  }
   /**
    * List members of a workspace
    */
@@ -134,6 +163,7 @@ export class MemberService {
       include: {
         workspace: { select: { name: true } },
         role: { select: { name: true } },
+        invitedBy: { select: { id: true, name: true, email: true } },
       },
     });
 
@@ -149,7 +179,12 @@ export class MemberService {
     });
 
     const isDev = process.env.NODE_ENV !== 'production';
-    const invitationLink = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/accept-invitation?token=${rawToken}`;
+    const { invitationLink, emailDelivery } = await this._deliverInvitationEmail({
+      workspaceId,
+      invitation,
+      rawToken,
+      actorUserId: invitedById,
+    });
 
     return {
       id: invitation.id,
@@ -157,7 +192,8 @@ export class MemberService {
       role: invitation.role,
       status: invitation.status,
       expiresAt: invitation.expiresAt,
-      invitationLink: isDev ? invitationLink : undefined,
+      emailDelivery,
+      invitationLink: isDev || !emailDelivery.sent ? invitationLink : undefined,
       devToken: isDev ? rawToken : undefined,
     };
   }
@@ -185,6 +221,11 @@ export class MemberService {
   async resendInvitation(workspaceId, invitationId, userId) {
     const invitation = await prisma.invitation.findFirst({
       where: { id: invitationId, workspaceId, status: 'PENDING' },
+      include: {
+        workspace: { select: { name: true } },
+        role: { select: { name: true } },
+        invitedBy: { select: { id: true, name: true, email: true } },
+      },
     });
 
     if (!invitation) throw new NotFoundError('Invitation');
@@ -193,20 +234,33 @@ export class MemberService {
     const tokenHash = hashToken(rawToken);
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    await prisma.invitation.update({
+    const updated = await prisma.invitation.update({
       where: { id: invitationId },
       data: {
         tokenHash,
         expiresAt,
       },
+      include: {
+        workspace: { select: { name: true } },
+        role: { select: { name: true } },
+        invitedBy: { select: { id: true, name: true, email: true } },
+      },
     });
 
     const isDev = process.env.NODE_ENV !== 'production';
-    const invitationLink = `${process.env.FRONTEND_URL || 'http://localhost:5173'}/accept-invitation?token=${rawToken}`;
+    const { invitationLink, emailDelivery } = await this._deliverInvitationEmail({
+      workspaceId,
+      invitation: updated,
+      rawToken,
+      actorUserId: userId,
+    });
 
     return {
-      message: 'Invitation resent successfully',
-      invitationLink: isDev ? invitationLink : undefined,
+      message: emailDelivery.sent
+        ? `Invitation email sent to ${updated.email}`
+        : 'Invitation regenerated (email not sent — share link manually)',
+      emailDelivery,
+      invitationLink: isDev || !emailDelivery.sent ? invitationLink : undefined,
       devToken: isDev ? rawToken : undefined,
     };
   }

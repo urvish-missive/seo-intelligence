@@ -120,6 +120,8 @@ export class OllamaService {
         model,
         messages,
         stream: false,
+        // 'json' makes the model return valid JSON (used by Insights summary)
+        ...(options.format ? { format: options.format } : {}),
         options: {
           temperature,
           num_ctx: numCtx,

@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   selectActiveWorkspace,
   selectCurrentUser,
+  selectCurrentRole,
   selectUserPermissions,
 } from '../../features/auth/authSlice.js';
 import {
@@ -19,6 +20,8 @@ import {
   useRemoveMemberMutation,
 } from '../../features/members/membersApi.js';
 import { useGetRolesQuery } from '../../features/roles/rolesApi.js';
+import { useGetEmailConfigQuery } from '../../features/integrations/emailApi.js';
+import EmailSmtpModal from '../../features/integrations/components/EmailSmtpModal.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import {
@@ -32,6 +35,10 @@ import {
   Copy,
   Check,
   AlertCircle,
+  CheckCircle2,
+  AlertTriangle,
+  Settings,
+  X,
 } from 'lucide-react';
 import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
@@ -44,10 +51,19 @@ export default function MembersPage() {
   const confirm = useConfirm();
   const workspace = useSelector(selectActiveWorkspace);
   const currentUser = useSelector(selectCurrentUser);
+  const currentRole = useSelector(selectCurrentRole);
   const permissions = useSelector(selectUserPermissions);
 
+  const canManageEmail =
+    ['super_admin', 'admin'].includes(currentRole?.slug) ||
+    permissions.includes('integrations.manage') ||
+    permissions.includes('workspace.update');
+
   const [isInviteOpen, setIsInviteOpen] = useState(false);
-  const [createdInviteLink, setCreatedInviteLink] = useState('');
+  const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
+  const [inviteOutcome, setInviteOutcome] = useState(null); // { email, invitationLink, emailDelivery }
+  const [inviteError, setInviteError] = useState('');
+  const [notice, setNotice] = useState(null); // { tone: 'good'|'warn'|'bad', text, link? }
   const [copied, setCopied] = useState(false);
 
   const { data: membersData, isLoading } = useGetMembersQuery(workspace?.id, {
@@ -62,8 +78,13 @@ export default function MembersPage() {
     skip: !workspace?.id,
   });
 
+  const { data: emailConfigData } = useGetEmailConfigQuery(workspace?.id, {
+    skip: !workspace?.id,
+  });
+  const emailConfig = emailConfigData?.data || null;
+
   const [inviteMember, { isLoading: isInviting }] = useInviteMemberMutation();
-  const [resendInvitation] = useResendInvitationMutation();
+  const [resendInvitation, { isLoading: isResending }] = useResendInvitationMutation();
   const [revokeInvitation] = useRevokeInvitationMutation();
   const [updateMember] = useUpdateMemberMutation();
   const [removeMember] = useRemoveMemberMutation();
@@ -78,20 +99,42 @@ export default function MembersPage() {
   });
 
   const handleInvite = async (formData) => {
+    setInviteError('');
     try {
       const res = await inviteMember({
         workspaceId: workspace.id,
         ...formData,
       }).unwrap();
 
-      if (res.data?.invitationLink) {
-        setCreatedInviteLink(res.data.invitationLink);
+      const data = res.data || {};
+      setInviteOutcome({
+        email: data.email || formData.email,
+        invitationLink: data.invitationLink || '',
+        emailDelivery: data.emailDelivery || null,
+      });
+    } catch (err) {
+      setInviteError(err?.data?.message || err?.message || 'Failed to send invitation.');
+    }
+  };
+
+  const handleResend = async (inv) => {
+    try {
+      const res = await resendInvitation({
+        workspaceId: workspace.id,
+        invitationId: inv.id,
+      }).unwrap();
+      const data = res.data || {};
+      if (data.emailDelivery?.sent) {
+        setNotice({ tone: 'good', text: `Invitation email resent to ${inv.email}.` });
       } else {
-        setIsInviteOpen(false);
-        reset();
+        setNotice({
+          tone: 'warn',
+          text: data.emailDelivery?.reason || `Invitation link regenerated for ${inv.email}, but email could not be sent.`,
+          link: data.invitationLink || '',
+        });
       }
     } catch (err) {
-      console.error('Invite error:', err);
+      setNotice({ tone: 'bad', text: err?.data?.message || 'Could not resend invitation.' });
     }
   };
 
@@ -124,16 +167,108 @@ export default function MembersPage() {
         <div>
           <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Team Members</h1>
           <p className="text-sm text-surface-500 mt-1">
-            Manage agency specialists, access roles, and onboarding invitations.
+            Manage agency specialists, access roles, and email onboarding invitations.
           </p>
         </div>
-        {permissions.includes('members.invite') && (
-          <button onClick={() => { setIsInviteOpen(true); setCreatedInviteLink(''); }} className="btn-primary">
-            <Plus className="w-4 h-4" />
-            <span>Invite Member</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {canManageEmail && (
+            <button onClick={() => setIsEmailModalOpen(true)} className="btn-secondary">
+              <Mail className="w-4 h-4" />
+              <span>{emailConfig?.configured ? 'Email Settings' : 'Configure Email (SMTP)'}</span>
+            </button>
+          )}
+          {permissions.includes('members.invite') && (
+            <button
+              onClick={() => {
+                setIsInviteOpen(true);
+                setInviteOutcome(null);
+                setInviteError('');
+                reset();
+              }}
+              className="btn-primary"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Invite Member</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Email Integration Status Banner */}
+      {emailConfig && (
+        <div
+          className={`px-4 py-3 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            emailConfig.configured
+              ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            {emailConfig.configured ? (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+            )}
+            <span>
+              {emailConfig.configured ? (
+                <>
+                  <strong>Email invitations active:</strong> Invites are sent automatically from{' '}
+                  <span className="font-mono">
+                    {(emailConfig.workspaceConfig || emailConfig.envConfig)?.fromEmail}
+                  </span>
+                  .
+                </>
+              ) : (
+                <>
+                  <strong>Email delivery not configured:</strong> Invitations currently generate a manual link. Configure SMTP (e.g., Gmail, Outlook, or custom SMTP) to send invite emails automatically.
+                </>
+              )}
+            </span>
+          </div>
+          {canManageEmail && (
+            <button
+              type="button"
+              onClick={() => setIsEmailModalOpen(true)}
+              className="btn-secondary btn-sm self-start sm:self-auto whitespace-nowrap"
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>{emailConfig.configured ? 'Manage SMTP' : 'Setup SMTP'}</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {notice && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-start justify-between gap-3 ${
+            notice.tone === 'good'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : notice.tone === 'warn'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          }`}
+        >
+          <div className="space-y-2 flex-1 min-w-0">
+            <p className="font-medium">{notice.text}</p>
+            {notice.link && (
+              <div className="flex items-center gap-2">
+                <input type="text" readOnly value={notice.link} className="input font-mono text-2xs py-1 flex-1" />
+                <button
+                  type="button"
+                  onClick={() => navigator.clipboard.writeText(notice.link)}
+                  className="btn-secondary btn-sm whitespace-nowrap"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy Link</span>
+                </button>
+              </div>
+            )}
+          </div>
+          <button type="button" onClick={() => setNotice(null)} className="p-0.5 opacity-60 hover:opacity-100">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Members Table */}
       <div className="card overflow-hidden">
@@ -253,13 +388,13 @@ export default function MembersPage() {
                   <td className="text-right">
                     <div className="flex items-center justify-end gap-1.5">
                       <button
-                        onClick={() =>
-                          resendInvitation({ workspaceId: workspace.id, invitationId: inv.id })
-                        }
-                        title="Resend invitation"
+                        onClick={() => handleResend(inv)}
+                        disabled={isResending}
+                        title="Resend invitation email"
                         className="btn-ghost btn-sm text-brand-600"
                       >
-                        Resend
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Resend</span>
                       </button>
                       <button
                         onClick={() =>
@@ -281,38 +416,74 @@ export default function MembersPage() {
 
       {/* Invite Member Modal */}
       <Modal isOpen={isInviteOpen} onClose={() => setIsInviteOpen(false)} title="Invite Team Member">
-        {createdInviteLink ? (
+        {inviteOutcome ? (
           <div className="space-y-4">
-            <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs">
-              <strong>Invitation created successfully!</strong> Share the onboarding link below with the invited user:
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                value={createdInviteLink}
-                className="input font-mono text-xs"
-              />
-              <button
-                onClick={() => {
-                  navigator.clipboard.writeText(createdInviteLink);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                }}
-                className="btn-secondary whitespace-nowrap"
-              >
-                {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                <span>{copied ? 'Copied' : 'Copy Link'}</span>
-              </button>
-            </div>
+            {inviteOutcome.emailDelivery?.sent ? (
+              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" />
+                <div>
+                  <p className="font-semibold">Invitation email sent!</p>
+                  <p className="mt-0.5">
+                    We emailed the onboarding link to <strong>{inviteOutcome.email}</strong> from{' '}
+                    <span className="font-mono">{inviteOutcome.emailDelivery.fromEmail}</span>.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" />
+                <div>
+                  <p className="font-semibold">Invitation created, but email was not sent</p>
+                  <p className="mt-0.5">
+                    {inviteOutcome.emailDelivery?.reason || 'Configure SMTP email integration to send invitations automatically.'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {inviteOutcome.invitationLink && (
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-surface-600">
+                  {inviteOutcome.emailDelivery?.sent ? 'Backup Invite Link' : 'Shareable Onboarding Link'}
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    readOnly
+                    value={inviteOutcome.invitationLink}
+                    className="input font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard.writeText(inviteOutcome.invitationLink);
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    }}
+                    className="btn-secondary whitespace-nowrap"
+                  >
+                    {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                    <span>{copied ? 'Copied' : 'Copy Link'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="flex justify-end pt-2 border-t border-surface-100">
-              <button onClick={() => { setIsInviteOpen(false); reset(); }} className="btn-primary">
+              <button onClick={() => { setIsInviteOpen(false); setInviteOutcome(null); reset(); }} className="btn-primary">
                 Done
               </button>
             </div>
           </div>
         ) : (
           <form onSubmit={handleSubmit(handleInvite)} className="space-y-4">
+            {inviteError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <span>{inviteError}</span>
+              </div>
+            )}
+
             <div>
               <label className="label">Specialist Email Address *</label>
               <input
@@ -342,12 +513,27 @@ export default function MembersPage() {
                 Cancel
               </button>
               <button type="submit" disabled={isInviting} className="btn-primary">
-                {isInviting ? 'Generating Invitation…' : 'Send Invitation'}
+                {isInviting
+                  ? emailConfig?.configured
+                    ? 'Sending Invitation Email…'
+                    : 'Generating Invitation…'
+                  : emailConfig?.configured
+                  ? 'Send Email Invitation'
+                  : 'Generate Invitation'}
               </button>
             </div>
           </form>
         )}
       </Modal>
+
+      <EmailSmtpModal
+        isOpen={isEmailModalOpen}
+        onClose={() => setIsEmailModalOpen(false)}
+        workspaceId={workspace?.id}
+        emailConfig={emailConfig}
+        defaultUserEmail={currentUser?.email}
+        onNotice={setNotice}
+      />
     </div>
   );
 }

@@ -34,4 +34,6 @@ export const updateWebsiteSchema = z.object({
   description: z.string().max(1000).optional().nullable(),
   timezone: z.string().max(50).optional(),
   status: z.enum(['ACTIVE', 'INACTIVE', 'ARCHIVED']).optional(),
+  // Brand words for branded search queries; null resets to the defaults
+  brandKeywords: z.array(z.string().trim().min(2).max(100)).max(50).optional().nullable(),
 });

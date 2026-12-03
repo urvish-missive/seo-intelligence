@@ -6,6 +6,7 @@ import { reportDataAggregatorService } from '../reports/services/report-data-agg
 import { BadRequestError } from '../../middleware/errorHandler.js';
 import { monthlyChartService, getChartCatalogue } from './monthlyChart.service.js';
 import { insightsService } from './insights.service.js';
+import { insightsSummaryService } from './insightsSummary.service.js';
 
 const insightsHandler = (method) =>
   async function handler(req, res, next) {
@@ -266,6 +267,32 @@ export class AnalyticsController {
   getInsightsAiVisitors = insightsHandler('getAiVisitors');
   getInsightsChannels = insightsHandler('getChannels');
   getInsightsPages = insightsHandler('getPages');
+
+  /** Search queries, branded vs non-branded (?source=gsc|bing). */
+  async getInsightsQueries(req, res, next) {
+    try {
+      const { workspaceId, websiteId } = req.params;
+      const source = req.query.source === 'bing' ? 'bing' : 'gsc';
+      const data = await insightsService.getQueries(workspaceId, websiteId, readDateRange(req.query), source);
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /** Facts-checked summary for the top of the Insights page (?refresh=1 to rewrite). */
+  async getInsightsSummary(req, res, next) {
+    try {
+      const { workspaceId, websiteId } = req.params;
+      const data = await insightsSummaryService.getSummary(workspaceId, websiteId, readDateRange(req.query), {
+        refresh: req.query.refresh === '1',
+        withAi: req.query.ai !== '0',
+      });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
 
   async getInsightsPageMonthly(req, res, next) {
     try {

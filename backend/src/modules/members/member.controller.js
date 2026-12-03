@@ -19,7 +19,10 @@ export async function inviteMember(req, res, next) {
       req.user.role,
       req.body
     );
-    return createdResponse(res, result, 'Member invited successfully');
+    const msg = result.emailDelivery?.sent
+      ? `Invitation email sent to ${result.email}`
+      : 'Invitation created (email not sent — share link manually)';
+    return createdResponse(res, result, msg);
   } catch (err) {
     next(err);
   }

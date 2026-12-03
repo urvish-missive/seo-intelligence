@@ -245,6 +245,20 @@ export const analyticsApi = baseApi.injectEndpoints({
       providesTags: ['WebsiteAnalytics'],
     }),
 
+    // Insights: search queries, branded vs non-branded (source: 'gsc' | 'bing')
+    getInsightsQueries: builder.query({
+      query: ({ workspaceId, websiteId, startDate, endDate, source }) =>
+        `/workspaces/${workspaceId}/websites/${websiteId}/analytics/insights/queries${buildQs({ startDate, endDate, source })}`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
+
+    // Insights summary: facts (ai: '0', fast) or the AI-written, fact-checked version
+    getInsightsSummary: builder.query({
+      query: ({ workspaceId, websiteId, startDate, endDate, ai, refresh }) =>
+        `/workspaces/${workspaceId}/websites/${websiteId}/analytics/insights/summary${buildQs({ startDate, endDate, ai, refresh })}`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
+
     // Clarity history: bulk upload of monthly dashboard CSV downloads
     previewClarityCsv: builder.mutation({
       query: ({ workspaceId, websiteId, files }) => ({
@@ -308,6 +322,8 @@ export const {
   useGetMonthlyChartQuery,
   useGetInsightsQuery,
   useGetInsightsPageMonthlyQuery,
+  useGetInsightsSummaryQuery,
+  useGetInsightsQueriesQuery,
   usePreviewClarityCsvMutation,
   useImportClarityCsvMutation,
   useGetClarityCsvImportsQuery,
