@@ -43,6 +43,16 @@ import {
 } from 'lucide-react';
 import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
+/** YYYY-MM-DD in local time (toISOString would shift the day in some time zones). */
+function localDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+/** The whole previous calendar month. */
+function lastMonthRange() {
+  const t = new Date();
+  return { start: localDate(new Date(t.getFullYear(), t.getMonth() - 1, 1)), end: localDate(new Date(t.getFullYear(), t.getMonth(), 0)) };
+}
+
 export default function ReportsPage() {
   const confirm = useConfirm();
   const workspace = useSelector(selectActiveWorkspace);
@@ -53,7 +63,10 @@ export default function ReportsPage() {
   const [downloadingFormat, setDownloadingFormat] = useState(null);
 
   // Report Builder State
-  const [selectedTemplate, setSelectedTemplate] = useState('MONTHLY_SEO');
+  const [selectedTemplate, setSelectedTemplate] = useState('MONTHLY_PERFORMANCE');
+  const isDeck = selectedTemplate === 'MONTHLY_PERFORMANCE';
+  // Monthly Performance Report: sections typed in by hand (one item per line)
+  const [manual, setManual] = useState({ workDone: '', marketing: '', social: '', plan: '', notes: '' });
   // Starts on, and follows, the client picked in the header
   const headerClientId = useSelector(selectActiveClientId);
   const [selectedClient, setSelectedClient] = useState(headerClientId);
@@ -62,18 +75,10 @@ export default function ReportsPage() {
     setSelectedWebsite('');
   }, [headerClientId]);
   const [selectedWebsite, setSelectedWebsite] = useState('');
-  const [periodPreset, setPeriodPreset] = useState('last_30_days');
-  const [startDate, setStartDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 30);
-    return d.toISOString().split('T')[0];
-  });
-  const [endDate, setEndDate] = useState(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    return d.toISOString().split('T')[0];
-  });
-  const [format, setFormat] = useState('BOTH'); // 'PDF' | 'EXCEL' | 'BOTH'
+  const [periodPreset, setPeriodPreset] = useState('last_month');
+  const [startDate, setStartDate] = useState(() => lastMonthRange().start);
+  const [endDate, setEndDate] = useState(() => lastMonthRange().end);
+  const [format, setFormat] = useState('PDF'); // 'PDF' | 'EXCEL' | 'BOTH'
   const [includeAiSummary, setIncludeAiSummary] = useState(false);
   const [reportTitle, setReportTitle] = useState('');
 
@@ -131,6 +136,19 @@ export default function ReportsPage() {
   // Date Preset Handler
   const handlePresetChange = (preset) => {
     setPeriodPreset(preset);
+    if (preset === 'last_month') {
+      const r = lastMonthRange();
+      setStartDate(r.start);
+      setEndDate(r.end);
+      return;
+    }
+    if (preset === 'this_month') {
+      const t = new Date();
+      t.setDate(t.getDate() - 1);
+      setStartDate(localDate(new Date(t.getFullYear(), t.getMonth(), 1)));
+      setEndDate(localDate(t));
+      return;
+    }
     const end = new Date();
     end.setDate(end.getDate() - 1);
     const start = new Date(end);
@@ -187,7 +205,8 @@ export default function ReportsPage() {
         title: reportTitle.trim() || undefined,
         periodStart: startDate,
         periodEnd: endDate,
-        includeAiSummary,
+        includeAiSummary: isDeck ? false : includeAiSummary,
+        ...(isDeck ? { configuration: { manual } } : {}),
       }).unwrap();
 
       alert('Report generation queued successfully! You can track progress in Report History.');
@@ -355,7 +374,13 @@ export default function ReportsPage() {
               {templates.map((tpl) => (
                 <div
                   key={tpl.id}
-                  onClick={() => setSelectedTemplate(tpl.id)}
+                  onClick={() => {
+                    setSelectedTemplate(tpl.id);
+                    if (tpl.id === 'MONTHLY_PERFORMANCE') {
+                      setFormat('PDF');
+                      handlePresetChange('last_month');
+                    }
+                  }}
                   className={`p-4 rounded-xl border-2 cursor-pointer transition-all ${
                     selectedTemplate === tpl.id
                       ? 'border-brand-600 bg-brand-50/30 ring-2 ring-brand-100'
@@ -429,6 +454,8 @@ export default function ReportsPage() {
                   onChange={(e) => handlePresetChange(e.target.value)}
                   className="input w-full"
                 >
+                  <option value="last_month">Last month (whole month)</option>
+                  <option value="this_month">This month so far</option>
                   <option value="last_7_days">Last 7 Days</option>
                   <option value="last_14_days">Last 14 Days</option>
                   <option value="last_28_days">Last 28 Days (Standard)</option>
@@ -472,7 +499,9 @@ export default function ReportsPage() {
                     { id: 'PDF', label: 'PDF Audit', icon: FileText },
                     { id: 'EXCEL', label: 'Excel (XLSX)', icon: FileSpreadsheet },
                     { id: 'BOTH', label: 'Both (PDF + XLSX)', icon: Download },
-                  ].map((fmt) => {
+                  ]
+                    .filter((fmt) => !isDeck || fmt.id === 'PDF')
+                    .map((fmt) => {
                     const Icon = fmt.icon;
                     return (
                       <button
@@ -506,6 +535,7 @@ export default function ReportsPage() {
             </div>
 
             {/* AI Executive Summary Option */}
+            {!isDeck && (
             <div className="pt-2 border-t border-surface-100 flex items-center justify-between">
               <div>
                 <div className="flex items-center gap-2">
@@ -524,10 +554,45 @@ export default function ReportsPage() {
                 className="w-4 h-4 text-brand-600 rounded border-surface-300 focus:ring-brand-500"
               />
             </div>
+            )}
+            {isDeck && (
+              <p className="text-xs text-surface-500 pt-2 border-t border-surface-100">
+                Every page compares this period with the one before it (for a whole month, the previous month). Pages without data are left out.
+              </p>
+            )}
           </div>
+
+          {/* Step 4 (Monthly Performance Report): what the data can't show */}
+          {isDeck && (
+            <div className="card p-6 space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-surface-900">4. Your work and plans (optional)</h2>
+                <p className="text-xs text-surface-500 mt-0.5">One item per line. Each filled box becomes its own page in the report; empty ones are left out.</p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[
+                  ['workDone', 'SEO and content work done', 'e.g.\n14 landing pages optimised\n2 case studies published\nKeyword research'],
+                  ['marketing', 'Marketing activities', 'e.g.\n8 posts across all platforms\nDiwali posters and video shoots'],
+                  ['social', 'Social media highlights', 'e.g.\nLinkedIn: 18,609 impressions (+128%)\nInstagram: 60 new followers'],
+                  ['plan', 'Plan for next month', 'e.g.\n12 new landing pages\n5 blogs\nFix broken links and 404 errors'],
+                ].map(([key, label, placeholder]) => (
+                  <label key={key} className="block">
+                    <span className="block text-xs font-medium text-surface-700 mb-1.5">{label}</span>
+                    <textarea
+                      className="input w-full min-h-[120px] text-sm"
+                      placeholder={placeholder}
+                      value={manual[key]}
+                      onChange={(e) => setManual((m) => ({ ...m, [key]: e.target.value }))}
+                    />
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Action Footer */}
           <div className="flex items-center justify-end gap-3 pt-2">
+            {!isDeck && (
             <button
               onClick={handlePreview}
               disabled={isPreviewing || !selectedWebsite}
@@ -536,6 +601,7 @@ export default function ReportsPage() {
               {isPreviewing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}
               Preview Data
             </button>
+            )}
             <button
               onClick={handleGenerate}
               disabled={isGenerating || !selectedWebsite}

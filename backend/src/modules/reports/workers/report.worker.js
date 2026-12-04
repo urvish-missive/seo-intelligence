@@ -8,6 +8,8 @@ import { REPORT_QUEUE_NAME } from '../schedulers/report.queue.js';
 import { reportDataAggregatorService } from '../services/report-data-aggregator.service.js';
 import { pdfReportGenerator } from '../generators/pdf-report.generator.js';
 import { excelReportGenerator } from '../generators/excel-report.generator.js';
+import { monthlyDeckDataService } from '../services/monthly-deck-data.service.js';
+import { monthlyDeckGenerator } from '../generators/monthly-deck.generator.js';
 import logger from '../../../utils/logger.js';
 
 let reportWorker = null;
@@ -51,7 +53,21 @@ export function startReportWorker() {
 
       try {
         // 3. Aggregate all live data
-        const aggregated = await reportDataAggregatorService.aggregateReportData({
+        // Monthly Performance Report: its own data + slide-style PDF
+        const isDeck = report.reportType === 'MONTHLY_PERFORMANCE';
+        const deck = isDeck
+          ? await monthlyDeckDataService.build({
+              workspaceId: report.workspaceId,
+              websiteId: report.websiteId,
+              periodStart: report.periodStart,
+              periodEnd: report.periodEnd,
+              comparisonStart: report.comparisonStart,
+              comparisonEnd: report.comparisonEnd,
+              configuration: report.configuration || {},
+            })
+          : null;
+
+        const aggregated = isDeck && report.format === 'PDF' ? null : await reportDataAggregatorService.aggregateReportData({
           workspaceId: report.workspaceId,
           websiteId: report.websiteId,
           reportType: report.reportType,
@@ -71,7 +87,7 @@ export function startReportWorker() {
 
         if (report.format === 'PDF' || report.format === 'BOTH') {
           pdfFilename = `report-${report.id}.pdf`;
-          const pdfRes = await pdfReportGenerator.generate(aggregated, pdfFilename);
+          const pdfRes = isDeck ? await monthlyDeckGenerator.generate(deck, pdfFilename) : await pdfReportGenerator.generate(aggregated, pdfFilename);
           totalSize += pdfRes.fileSize;
         }
 
@@ -84,7 +100,34 @@ export function startReportWorker() {
         // 5. Save Report Sections for in-app preview
         await prisma.reportSection.deleteMany({ where: { reportId } });
 
-        const sectionRecords = [
+        const sectionRecords = isDeck
+          ? [
+              {
+                reportId,
+                sectionType: 'EXECUTIVE_SUMMARY',
+                title: 'Key points',
+                sortOrder: 1,
+                content: { highlights: deck.highlights, period: deck.meta.periodLabel, comparedWith: deck.meta.prevLabel },
+              },
+              {
+                reportId,
+                sectionType: 'KPIS',
+                title: 'Key numbers',
+                sortOrder: 2,
+                content: {
+                  gsc: deck.gsc.available ? { current: deck.gsc.cur, previous: deck.gsc.prev } : null,
+                  ga4: deck.ga4.available ? { current: deck.ga4.cur, previous: deck.ga4.prev } : null,
+                },
+              },
+              {
+                reportId,
+                sectionType: 'GSC_QUERIES',
+                title: 'Top Search Queries',
+                sortOrder: 3,
+                content: { queries: deck.gsc.available ? deck.gsc.topQueries : [] },
+              },
+            ]
+          : [
           {
             reportId,
             sectionType: 'EXECUTIVE_SUMMARY',
@@ -136,7 +179,7 @@ export function startReportWorker() {
             excelPath: excelFilename,
             fileSize: totalSize,
             generatedAt: new Date(),
-            aiSummary: aggregated.executiveSummary?.text || null,
+            aiSummary: isDeck ? deck.highlights.map((h) => h.text).join(' ') : aggregated.executiveSummary?.text || null,
             errorMessage: null,
           },
         });

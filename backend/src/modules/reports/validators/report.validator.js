@@ -13,6 +13,7 @@ export const reportTypeEnum = z.enum([
   'KEYWORD_OPPORTUNITY',
   'TRAFFIC_DROP',
   'CLARITY_BEHAVIOUR',
+  'MONTHLY_PERFORMANCE',
 ]);
 
 export const reportFormatEnum = z.enum(['PDF', 'EXCEL', 'BOTH']);
@@ -33,6 +34,14 @@ export const createReportSchema = z.object({
     metrics: z.array(z.string()).optional(),
     maxKeywords: z.number().int().min(5).max(100).default(25),
     maxLandingPages: z.number().int().min(5).max(100).default(25),
+    // Monthly Performance Report: sections typed in by the user (one item per line)
+    manual: z.object({
+      workDone: z.string().max(5000).optional(),
+      marketing: z.string().max(5000).optional(),
+      social: z.string().max(5000).optional(),
+      plan: z.string().max(5000).optional(),
+      notes: z.string().max(5000).optional(),
+    }).optional(),
   }).optional(),
 });
 
@@ -61,6 +70,14 @@ export const createScheduleSchema = z.object({
     includeAiSummary: z.boolean().default(false),
     maxKeywords: z.number().int().min(5).max(100).default(25),
     sections: z.array(z.string()).optional(),
+    // Monthly Performance Report: sections typed in by the user (one item per line)
+    manual: z.object({
+      workDone: z.string().max(5000).optional(),
+      marketing: z.string().max(5000).optional(),
+      social: z.string().max(5000).optional(),
+      plan: z.string().max(5000).optional(),
+      notes: z.string().max(5000).optional(),
+    }).optional(),
   }).optional(),
 });
 

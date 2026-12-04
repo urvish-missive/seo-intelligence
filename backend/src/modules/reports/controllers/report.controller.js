@@ -18,6 +18,16 @@ export class ReportController {
     try {
       const templates = [
         {
+          id: 'MONTHLY_PERFORMANCE',
+          name: 'Monthly Performance Report (slides)',
+          description:
+            'Client-ready, slide-style PDF: Search Console, top pages and queries, branded vs non-branded, countries, GA4 channels and sources, AI assistant and direct traffic, 6-month trends, plus your work done and the plan for next month.',
+          recommendedFrequency: 'MONTHLY',
+          supportedFormats: ['PDF'],
+          defaultSections: ['At a glance', 'Google Search Console', 'Top pages', 'Top queries', 'Countries', 'Website traffic', 'Channels', 'Sources', 'AI assistants', 'Direct traffic', '6-month trends', 'Work done', 'Plan for next month'],
+          manualSections: true,
+        },
+        {
           id: 'MONTHLY_SEO',
           name: 'Monthly SEO Performance Report',
           description: 'Comprehensive executive review across GA4 traffic, GSC search queries, SEO audit findings, and Clarity UX friction.',
