@@ -25,6 +25,7 @@ const MCPManagementPage = lazy(() => import('../pages/settings/MCPManagementPage
 const ReportsPage = lazy(() => import('../pages/reports/ReportsPage.jsx'));
 const ChartsPage = lazy(() => import('../pages/charts/ChartsPage.jsx'));
 const InsightsPage = lazy(() => import('../pages/insights/InsightsPage.jsx'));
+const ContentTrackerPage = lazy(() => import('../pages/tracker/ContentTrackerPage.jsx'));
 
 function ProtectedRoute({ children }) {
   const isAuthenticated = useSelector(selectIsAuthenticated);
@@ -66,6 +67,7 @@ export default function AppRouter() {
           <Route path="reports" element={<ReportsPage />} />
           <Route path="charts" element={<ChartsPage />} />
           <Route path="insights" element={<InsightsPage />} />
+          <Route path="tracker" element={<ContentTrackerPage />} />
         </Route>
 
         {/* Fallback */}

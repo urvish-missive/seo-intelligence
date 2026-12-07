@@ -38,7 +38,11 @@ export function trustedAppOrigin(origin) {
  * Each address must be listed under "Authorised redirect URIs" in Google Cloud.
  */
 export function redirectUriFor(appOrigin) {
-  return appOrigin === cleanOrigin(env.FRONTEND_URL) ? env.GOOGLE_REDIRECT_URI : `${appOrigin}${CALLBACK_PATH}`;
+  if (appOrigin === cleanOrigin(env.FRONTEND_URL)) return env.GOOGLE_REDIRECT_URI;
+  // A frontend-only host (Vercel) has no /api, so Google returns to the backend's public address
+  const api = cleanOrigin(env.PUBLIC_API_URL);
+  if (api && /\.vercel\.app$/i.test(new URL(appOrigin).hostname)) return `${api}${CALLBACK_PATH}`;
+  return `${appOrigin}${CALLBACK_PATH}`;
 }
 
 /** The app address stored in a sign-in's state, without failing on a bad state. */

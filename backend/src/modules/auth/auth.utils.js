@@ -60,14 +60,22 @@ export function verifyAccessToken(token) {
 }
 
 /**
+ * httpOnly/secure/sameSite for the refresh cookie. When the frontend runs on
+ * another site (Vercel calling this API through ngrok) the browser only sends
+ * the cookie if it is SameSite=None; Secure.
+ */
+function cookieSite() {
+  if (env.CROSS_SITE_COOKIES) return { httpOnly: true, secure: true, sameSite: 'none' };
+  const isProduction = env.NODE_ENV === 'production';
+  return { httpOnly: true, secure: isProduction, sameSite: isProduction ? 'strict' : 'lax' };
+}
+
+/**
  * Cookie options for refresh tokens
  */
 export function getRefreshTokenCookieOptions() {
-  const isProduction = env.NODE_ENV === 'production';
   return {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? 'strict' : 'lax',
+    ...cookieSite(),
     path: '/',
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days in ms
   };
@@ -77,10 +85,5 @@ export function getRefreshTokenCookieOptions() {
  * Clear refresh token cookie options
  */
 export function getClearCookieOptions() {
-  return {
-    httpOnly: true,
-    secure: env.NODE_ENV === 'production',
-    sameSite: env.NODE_ENV === 'production' ? 'strict' : 'lax',
-    path: '/',
-  };
+  return { ...cookieSite(), path: '/' };
 }

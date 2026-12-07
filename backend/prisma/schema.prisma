@@ -901,6 +901,53 @@ model GA4CountryMetric {
 // GOOGLE SEARCH CONSOLE METRICS
 // ─────────────────────────────────────────────────────────────────────
 
+/// Content tracker: pages whose Search Console performance is followed week by week
+/// (replaces a hand-filled "Tracker" spreadsheet).
+model TrackedPage {
+  id          String   @id @default(uuid())
+  workspaceId String
+  websiteId   String
+  url         String   @db.VarChar(2048)
+  docLink     String?  @db.Text
+  pageType    String?  @db.VarChar(60)
+  publishedOn String?  @db.VarChar(10)
+  updatedOn   String?  @db.VarChar(10)
+  notes       String?  @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([websiteId, url(length: 500)])
+  @@index([workspaceId])
+  @@map("tracked_pages")
+}
+
+/// One week (Monday-Sunday) of Search Console numbers for one page of a website.
+/// Finished weeks are kept; recent ones are re-fetched until Google's data settles.
+model TrackedPageWeek {
+  id          String   @id @default(uuid())
+  websiteId   String
+  weekStart   String   @db.VarChar(10)
+  url         String   @db.VarChar(2048)
+  clicks      Int      @default(0)
+  impressions Int      @default(0)
+  position    Float?
+  fetchedAt   DateTime @default(now())
+
+  @@unique([websiteId, weekStart, url(length: 500)])
+  @@index([websiteId, weekStart])
+  @@map("tracked_page_weeks")
+}
+
+/// Which weeks have been fetched for a website (so empty weeks aren't fetched again).
+model TrackedWeekFetch {
+  websiteId String
+  weekStart String   @db.VarChar(10)
+  fetchedAt DateTime @default(now())
+
+  @@id([websiteId, weekStart])
+  @@map("tracked_week_fetches")
+}
+
 /// Monthly summary of gsc_query_metrics (one row per query per month), so
 /// query reports read tens of thousands of rows instead of hundreds of
 /// thousands. Rebuilt per month on demand; a sync marks its months stale.

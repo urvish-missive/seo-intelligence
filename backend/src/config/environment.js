@@ -24,6 +24,10 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().optional(),
   // Extra public addresses of the app (e.g. the ngrok share link), comma-separated
   PUBLIC_APP_URLS: z.string().optional(),
+  // Public address of this backend when the frontend is hosted elsewhere (e.g. Vercel → ngrok)
+  PUBLIC_API_URL: z.string().url().optional(),
+  // 'true' when the frontend is on another site (Vercel): refresh cookie becomes SameSite=None; Secure
+  CROSS_SITE_COOKIES: z.string().default('false').transform((v) => v === 'true'),
 
   // JWT
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),

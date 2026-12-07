@@ -6,10 +6,15 @@ import { setCredentials, clearCredentials } from '../auth/authSlice.js';
 
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
+// When the API is on another address (frontend on Vercel, backend through ngrok),
+// this header stops ngrok's free-plan warning page answering instead of the API.
+export const API_EXTRA_HEADERS = /^https?:\/\//i.test(API_BASE_URL) ? { 'ngrok-skip-browser-warning': '1' } : {};
+
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: API_BASE_URL,
   credentials: 'include',
   prepareHeaders: (headers, { getState }) => {
+    for (const [k, v] of Object.entries(API_EXTRA_HEADERS)) headers.set(k, v);
     const token = getState().auth?.accessToken;
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
@@ -85,6 +90,7 @@ export const baseApi = createApi({
     'ClaritySnapshots',
     'ClarityCsvImports',
     'BingAccounts',
+    'Tracker',
     'EmailConfig',
     'SyncStatus',
     'SyncSchedules',

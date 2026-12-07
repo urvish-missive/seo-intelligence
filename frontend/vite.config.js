@@ -20,6 +20,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // Let /api preflight (OPTIONS) reach the backend, which decides CORS (Vercel frontend)
+    cors: false,
     // Allow the shareable tunnel links (npm run share / npm run share:ngrok) to reach the dev server
     allowedHosts: ['.trycloudflare.com', '.ngrok-free.app', '.ngrok-free.dev', '.ngrok.app', '.ngrok.dev'],
     proxy: {
@@ -30,8 +32,14 @@ export default defineConfig({
         // Requests arrive same-origin through this proxy; present them to the
         // backend as the local frontend so CORS accepts them from a tunnel link too
         configure: (proxy) => {
-          proxy.on('proxyReq', (proxyReq) => {
-            if (proxyReq.getHeader('origin')) proxyReq.setHeader('origin', 'http://localhost:5173');
+          // Only same-origin calls are rewritten; a Vercel-hosted frontend keeps its own
+          // origin so the backend can answer it with the right CORS headers.
+          proxy.on('proxyReq', (proxyReq, req) => {
+            const origin = proxyReq.getHeader('origin');
+            if (!origin) return;
+            let host = '';
+            try { host = new URL(origin).host; } catch { /* keep */ }
+            if (host === req.headers.host) proxyReq.setHeader('origin', 'http://localhost:5173');
           });
         },
       },

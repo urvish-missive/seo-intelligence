@@ -7,6 +7,7 @@ import { NotFoundError, BadRequestError } from '../../../middleware/errorHandler
 import logger from '../../../utils/logger.js';
 import { safeAuditLog } from '../../../utils/safeAuditLog.js';
 import { markStale } from '../../analytics/gscQueryRollup.js';
+import { trackerService } from '../../tracker/tracker.service.js';
 
 const PAGE_SIZE = 25000; // Search Analytics API maximum rowLimit
 const WRITE_BATCH_SIZE = 250;
@@ -181,6 +182,8 @@ export class GSCDataService {
 
       // New query rows: the monthly query summary for these months is out of date
       await markStale(websiteId, range.startDate, range.endDate);
+      // Content tracker: refresh the last two weeks in the background
+      trackerService.refreshRecent(websiteId).catch((err) => logger.warn(`Tracker refresh failed for ${websiteId}: ${err.message}`));
 
       // ─── 3. Pages ─────────────────────────────────────────────────────────
       const pageRows = await fetchSearchAnalyticsRows(gscClient, siteUrl, { ...range, dimensions: ['date', 'page'] }, countCall);

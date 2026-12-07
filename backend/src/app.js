@@ -22,6 +22,7 @@ import integrationRoutes from './modules/integrations/integrations.routes.js';
 import clarityRoutes from './modules/integrations/clarity/clarity.routes.js';
 import bingRoutes from './modules/integrations/bing/bing.routes.js';
 import gscAiRoutes from './modules/integrations/gsc/gscAi.routes.js';
+import trackerRoutes from './modules/tracker/tracker.routes.js';
 import emailRoutes from './modules/email/email.routes.js';
 import analyticsRoutes from './modules/analytics/analytics.routes.js';
 import syncRoutes from './modules/sync/sync.routes.js';
@@ -43,9 +44,13 @@ export function createApp() {
   );
 
   // ─── CORS ───────────────────────────────────────────────────────────
-  const allowedOrigins = env.CORS_ORIGINS
-    ? env.CORS_ORIGINS.split(',').map((s) => s.trim())
-    : [env.FRONTEND_URL];
+  // CORS_ORIGINS (or FRONTEND_URL) plus the public app addresses, e.g. the Vercel site
+  const allowedOrigins = [
+    ...(env.CORS_ORIGINS ? env.CORS_ORIGINS.split(',') : [env.FRONTEND_URL]),
+    ...String(env.PUBLIC_APP_URLS || '').split(','),
+  ]
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
 
   app.use(
     cors({
@@ -57,7 +62,9 @@ export function createApp() {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'ngrok-skip-browser-warning'],
+      // Downloads read the file name from this header
+      exposedHeaders: ['Content-Disposition'],
     })
   );
 
@@ -89,6 +96,7 @@ export function createApp() {
   app.use('/api/v1', clarityRoutes);
   app.use('/api/v1', bingRoutes);
   app.use('/api/v1', gscAiRoutes);
+  app.use('/api/v1', trackerRoutes);
   app.use('/api/v1', emailRoutes);
   app.use('/api/v1', analyticsRoutes);
   app.use('/api/v1', syncRoutes);
