@@ -27,10 +27,15 @@ export function resolveApiBaseUrl(rawUrl, hostname = typeof window !== 'undefine
 
 export const API_BASE_URL = resolveApiBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 
+// Backend reached through an ngrok tunnel (Vercel frontend, backend on your PC): without
+// this header ngrok's free-plan warning page answers instead of the API.
+export const API_EXTRA_HEADERS = API_BASE_URL.includes('ngrok') ? { 'ngrok-skip-browser-warning': '1' } : {};
+
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: API_BASE_URL,
   credentials: 'include',
   prepareHeaders: (headers, { getState }) => {
+    for (const [k, v] of Object.entries(API_EXTRA_HEADERS)) headers.set(k, v);
     const token = getState().auth?.accessToken;
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);

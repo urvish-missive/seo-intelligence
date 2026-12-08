@@ -9,6 +9,7 @@
     "workers": "node --env-file=.env src/workers/index.js",
     "mcp:stdio": "node --env-file=.env src/mcp/transports/stdio.transport.js",
     "dev": "node --env-file=.env --watch src/server.js",
+    "tunnel": "node --env-file=.env scripts/tunnel.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",

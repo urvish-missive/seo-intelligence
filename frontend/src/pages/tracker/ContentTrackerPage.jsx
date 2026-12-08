@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
-import { API_BASE_URL } from '../../features/api/baseApi.js';
+import { API_BASE_URL, API_EXTRA_HEADERS } from '../../features/api/baseApi.js';
 import Modal from '../../components/common/Modal.jsx';
 import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 import {
@@ -335,10 +335,10 @@ export default function ContentTrackerPage() {
       const res = selected.size
         ? await fetch(url, {
             method: 'POST',
-            headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+            headers: { ...API_EXTRA_HEADERS, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ weeks, show, keys: keys.length ? keys : [...selected] }),
           })
-        : await fetch(`${url}?weeks=${weeks}&show=${show}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+        : await fetch(`${url}?weeks=${weeks}&show=${show}`, { headers: { ...API_EXTRA_HEADERS, Authorization: `Bearer ${accessToken}` } });
       if (!res.ok) throw new Error('Download failed');
       const blob = await res.blob();
       const name = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'content-tracker.xlsx';
