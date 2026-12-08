@@ -22,8 +22,8 @@ export default defineConfig({
     port: 5173,
     // Let /api preflight (OPTIONS) reach the backend, which decides CORS (Vercel frontend)
     cors: false,
-    // Allow the shareable tunnel links (npm run share / npm run share:ngrok) to reach the dev server
-    allowedHosts: ['.trycloudflare.com', '.ngrok-free.app', '.ngrok-free.dev', '.ngrok.app', '.ngrok.dev'],
+    // Allow the shareable tunnel links (npm run share) to reach the dev server
+    allowedHosts: ['.trycloudflare.com'],
     proxy: {
       '/api': {
         target: 'http://localhost:3001',

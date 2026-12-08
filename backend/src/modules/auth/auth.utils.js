@@ -61,7 +61,7 @@ export function verifyAccessToken(token) {
 
 /**
  * httpOnly/secure/sameSite for the refresh cookie. When the frontend runs on
- * another site (Vercel calling this API through ngrok) the browser only sends
+ * another site (e.g. Vercel calling a separate backend) the browser only sends
  * the cookie if it is SameSite=None; Secure.
  */
 function cookieSite() {

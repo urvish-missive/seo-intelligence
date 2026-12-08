@@ -22,9 +22,9 @@ const envSchema = z.object({
 
   // CORS Origins (comma-separated or single)
   CORS_ORIGINS: z.string().optional(),
-  // Extra public addresses of the app (e.g. the ngrok share link), comma-separated
+  // Extra public addresses of the app (e.g. Vercel frontend URL), comma-separated
   PUBLIC_APP_URLS: z.string().optional(),
-  // Public address of this backend when the frontend is hosted elsewhere (e.g. Vercel → ngrok)
+  // Public address of this backend when the frontend is hosted separately (e.g. Vercel)
   PUBLIC_API_URL: z.string().url().optional(),
   // 'true' when the frontend is on another site (Vercel): refresh cookie becomes SameSite=None; Secure
   CROSS_SITE_COOKIES: z.string().default('false').transform((v) => v === 'true'),

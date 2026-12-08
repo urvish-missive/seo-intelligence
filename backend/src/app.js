@@ -52,6 +52,14 @@ export function createApp() {
     .map((s) => s.trim().replace(/\/+$/, ''))
     .filter(Boolean);
 
+  // Allow Chrome Private Network Access when a Vercel HTTPS frontend calls localhost:3001
+  app.use((req, res, next) => {
+    if (req.headers['access-control-request-private-network']) {
+      res.setHeader('Access-Control-Allow-Private-Network', 'true');
+    }
+    next();
+  });
+
   app.use(
     cors({
       origin: (origin, callback) => {
@@ -62,7 +70,7 @@ export function createApp() {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'ngrok-skip-browser-warning'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
       // Downloads read the file name from this header
       exposedHeaders: ['Content-Disposition'],
     })

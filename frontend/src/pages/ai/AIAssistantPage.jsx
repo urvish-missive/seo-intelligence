@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
 import { selectActiveWorkspace, selectUserPermissions, setCredentials } from '../../features/auth/authSlice.js';
-import { API_BASE_URL, API_EXTRA_HEADERS } from '../../features/api/baseApi.js';
+import { API_BASE_URL } from '../../features/api/baseApi.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import {
   aiApi,
@@ -186,7 +186,7 @@ export default function AIAssistantPage() {
   /** Fetch a fresh access token using the refresh cookie (same flow as RTK Query). */
   const refreshAccessToken = async () => {
     try {
-      const r = await fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', credentials: 'include', headers: API_EXTRA_HEADERS });
+      const r = await fetch(`${API_BASE_URL}/auth/refresh`, { method: 'POST', credentials: 'include' });
       if (!r.ok) return null;
       const json = await r.json().catch(() => null);
       if (json?.data?.accessToken) {
@@ -206,7 +206,6 @@ export default function AIAssistantPage() {
         method: 'POST',
         credentials: 'include',
         headers: {
-          ...API_EXTRA_HEADERS,
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),

@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import { useSelector } from 'react-redux';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
+import { API_BASE_URL } from '../../features/api/baseApi.js';
 import {
   useGetMcpStatusQuery,
   useGetMcpCatalogQuery,
@@ -390,7 +391,14 @@ export default function MCPManagementPage() {
               HTTP clients use the endpoint and bearer token below. Generate a token with the Streamable HTTP transport selected; keep the token private.
             </p>
             <div className="p-3 bg-surface-900 text-surface-100 font-mono text-xs rounded space-y-1">
-              <p><span className="text-brand-300">POST</span> {typeof window !== 'undefined' ? `${window.location.origin}/api/v1/mcp` : '/api/v1/mcp'}</p>
+              <p>
+                <span className="text-brand-300">POST</span>{' '}
+                {/^https?:\/\//i.test(API_BASE_URL)
+                  ? `${API_BASE_URL}/mcp`
+                  : typeof window !== 'undefined'
+                  ? `${window.location.origin}${API_BASE_URL}/mcp`
+                  : `${API_BASE_URL}/mcp`}
+              </p>
               <p><span className="text-surface-400">Header:</span> Authorization: Bearer {generatedToken || 'mcp_live_...'}</p>
               <p><span className="text-surface-400">Header:</span> Content-Type: application/json</p>
             </div>

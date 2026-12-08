@@ -4,17 +4,33 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 import { setCredentials, clearCredentials } from '../auth/authSlice.js';
 
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+export function resolveApiBaseUrl(rawUrl, hostname = typeof window !== 'undefined' ? window.location.hostname : '') {
+  const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    // When hosted on Vercel with no separate backend deployed, target the user's local backend.
+    if (/\.vercel\.app$/i.test(hostname)) return 'http://localhost:3001/api/v1';
+    return '/api/v1';
+  }
 
-// When the API is on another address (frontend on Vercel, backend through ngrok),
-// this header stops ngrok's free-plan warning page answering instead of the API.
-export const API_EXTRA_HEADERS = /^https?:\/\//i.test(API_BASE_URL) ? { 'ngrok-skip-browser-warning': '1' } : {};
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.pathname === '' || parsed.pathname === '/') {
+        return `${trimmed}/api/v1`;
+      }
+    } catch {
+      // Keep trimmed value if URL parsing fails
+    }
+  }
+  return trimmed;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl(import.meta.env?.VITE_API_BASE_URL);
 
 const rawBaseQuery = fetchBaseQuery({
   baseUrl: API_BASE_URL,
   credentials: 'include',
   prepareHeaders: (headers, { getState }) => {
-    for (const [k, v] of Object.entries(API_EXTRA_HEADERS)) headers.set(k, v);
     const token = getState().auth?.accessToken;
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
