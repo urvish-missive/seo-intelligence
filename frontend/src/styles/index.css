@@ -184,3 +184,20 @@
   .scrollbar-none::-webkit-scrollbar { display: none; }
   .scrollbar-none { -ms-overflow-style: none; scrollbar-width: none; }
 }
+
+/* Click-to-sort table headers (components/common/TableSorter.jsx). Same rules as
+   the sorter: not data-nosort, no sort buttons of their own, single-column headers. */
+table:not([data-nosort]):not(:has(thead th button)) thead th:not([colspan]:not([colspan="1"])):not([data-nosort]) {
+  cursor: pointer;
+  user-select: none;
+}
+table:not([data-nosort]):not(:has(thead th button)) thead th:not([colspan]:not([colspan="1"])):not([data-nosort]):hover {
+  color: rgb(30 41 59);
+}
+table:not([data-nosort]):not(:has(thead th button)) thead th:not([colspan]:not([colspan="1"])):not([data-nosort]):not([data-sort-dir]):hover::after {
+  content: '\2195';
+  margin-left: 4px;
+  opacity: 0.45;
+}
+thead th[data-sort-dir='desc']::after { content: '\2193'; margin-left: 4px; color: #2563eb; }
+thead th[data-sort-dir='asc']::after { content: '\2191'; margin-left: 4px; color: #2563eb; }

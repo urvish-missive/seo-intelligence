@@ -74,7 +74,7 @@ export default function DataTableWithFilter({
 
       {/* Table Body */}
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs text-surface-600">
+        <table data-nosort className="w-full text-left text-xs text-surface-600">
           <thead className="bg-surface-50 text-surface-500 border-b border-surface-200 uppercase text-2xs font-semibold tracking-wider">
             <tr>
               {columns.map((col) => (
