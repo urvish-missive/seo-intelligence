@@ -21,8 +21,8 @@ const cleanOrigin = (u) => String(u || '').trim().replace(/\/+$/, '').toLowerCas
 
 /**
  * The app address Google sign-in should return to: the one it was started
- * from, if it is FRONTEND_URL or listed in PUBLIC_APP_URLS (e.g. the ngrok
- * share link). Anything else falls back to FRONTEND_URL, so a sign-in can
+ * from, if it is FRONTEND_URL or listed in PUBLIC_APP_URLS (e.g. a shared
+ * public frontend URL). Anything else falls back to FRONTEND_URL, so a sign-in can
  * never be sent to an address you haven't approved.
  */
 export function trustedAppOrigin(origin) {
@@ -39,9 +39,11 @@ export function trustedAppOrigin(origin) {
  */
 export function redirectUriFor(appOrigin) {
   if (appOrigin === cleanOrigin(env.FRONTEND_URL)) return env.GOOGLE_REDIRECT_URI;
-  // A frontend-only host (Vercel) has no /api, so Google returns to the backend's public address
+  // A frontend-only host (Vercel) has no /api, so Google returns to PUBLIC_API_URL or local GOOGLE_REDIRECT_URI
   const api = cleanOrigin(env.PUBLIC_API_URL);
-  if (api && /\.vercel\.app$/i.test(new URL(appOrigin).hostname)) return `${api}${CALLBACK_PATH}`;
+  if (/\.vercel\.app$/i.test(new URL(appOrigin).hostname)) {
+    return api ? `${api}${CALLBACK_PATH}` : env.GOOGLE_REDIRECT_URI;
+  }
   return `${appOrigin}${CALLBACK_PATH}`;
 }
 

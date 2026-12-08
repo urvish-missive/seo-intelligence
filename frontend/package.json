@@ -8,7 +8,6 @@
     "build": "vite build",
     "preview": "vite preview",
     "share": "node scripts/share.mjs",
-    "share:ngrok": "node scripts/share-ngrok.mjs",
     "lint": "eslint src --ext .js,.jsx"
   },
   "dependencies": {

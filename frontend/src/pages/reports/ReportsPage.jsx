@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { useSelector } from 'react-redux';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
-import { API_BASE_URL, API_EXTRA_HEADERS } from '../../features/api/baseApi.js';
+import { API_BASE_URL } from '../../features/api/baseApi.js';
 import {
   useGetReportTemplatesQuery,
   useGetReportsQuery,
@@ -225,7 +225,6 @@ export default function ReportsPage() {
       const url = `${API_BASE_URL}/workspaces/${workspaceId}/reports/${reportId}/download?format=${fileFormat}`;
       const res = await fetch(url, {
         headers: {
-          ...API_EXTRA_HEADERS,
           Authorization: `Bearer ${accessToken}`,
         },
         credentials: 'include',
