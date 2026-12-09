@@ -57,11 +57,8 @@ const envSchema = z.object({
   RATE_LIMIT_MAX_REQUESTS: z.string().default('1000').transform(Number),
   AUTH_RATE_LIMIT_MAX: z.string().default('5').transform(Number),
 
-  // Logging
+  // Logging (console output only; hosting panel collects stdout/stderr)
   LOG_LEVEL: z.enum(['error', 'warn', 'info', 'debug']).default('info'),
-  LOG_SQL: z.string().default('false').transform(v => v === 'true'),
-  // Optional folder for rotated log files. Unset: console only (hosting panels collect it).
-  LOG_DIR: z.string().optional(),
 
   // Reports & File Storage
   // Where generated PDF/Excel files are kept; must survive redeploys. Production default:
