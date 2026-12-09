@@ -9,7 +9,7 @@ import { requirePermission } from '../../middleware/requirePermission.js';
 
 const router = Router();
 
-// Public/System health check for Redis queue
+// Public/System health check for the MySQL job queue
 router.get('/sync/health', (req, res, next) => syncController.getHealth(req, res, next));
 
 // All subsequent routes require authentication and workspace scope

@@ -3,7 +3,7 @@
 
 import { Router } from 'express';
 import prisma from '../../config/database.js';
-import { isRedisAvailable, getRedisClient } from '../../config/redis.js';
+import { queueHealth } from '../../queues/mysqlQueue.js';
 import { env } from '../../config/environment.js';
 import logger from '../../utils/logger.js';
 
@@ -26,13 +26,12 @@ router.get('/health', (req, res) => {
 
 /**
  * GET /api/v1/health/detailed
- * Full system health — checks DB, Redis, BullMQ queues, Ollama, and MCP subsystem.
+ * Full system health — checks DB, the MySQL job queues, Ollama, and MCP subsystem.
  * No credentials, tokens, or sensitive configurations are ever exposed.
  */
 router.get('/health/detailed', async (req, res) => {
   const checks = {
     database: { status: 'unknown', message: null },
-    redis: { status: 'unknown', message: null },
     queues: { status: 'unknown', message: null, details: {} },
     ollama: { status: 'unknown', message: null },
     mcp: { status: 'unknown', message: null, details: {} },
@@ -47,26 +46,9 @@ router.get('/health/detailed', async (req, res) => {
     checks.database = { status: 'unhealthy', message: err.message };
   }
 
-  // ─── Redis check ─────────────────────────────────────────────────
-  let redisOk = false;
-  try {
-    if (isRedisAvailable()) {
-      const client = getRedisClient();
-      await client.ping();
-      checks.redis = { status: 'healthy', message: 'Connected — background jobs active' };
-      redisOk = true;
-    } else {
-      checks.redis = {
-        status: 'unavailable',
-        message: 'Redis not connected — background jobs paused.',
-      };
-    }
-  } catch (err) {
-    checks.redis = { status: 'unhealthy', message: err.message };
-  }
-
-  // ─── BullMQ Queues check ──────────────────────────────────────────
-  if (redisOk) {
+  // ─── Job queues check (stored in MySQL) ────────────────────────────
+  const queueOk = (await queueHealth()).connected;
+  if (queueOk) {
     try {
       const { getSyncQueue } = await import('../../queues/sync.queue.js');
       const { getAnalysisQueue } = await import('../seo-analysis/queues/seo-analysis.queue.js');
@@ -84,7 +66,7 @@ router.get('/health/detailed', async (req, res) => {
 
       checks.queues = {
         status: 'healthy',
-        message: 'All 3 BullMQ queues operational (sync, analysis, reports)',
+        message: 'All 3 MySQL job queues operational (sync, analysis, reports)',
         details: {
           sync: syncCounts.status === 'fulfilled' ? syncCounts.value : 'offline',
           analysis: analysisCounts.status === 'fulfilled' ? analysisCounts.value : 'offline',
@@ -101,7 +83,7 @@ router.get('/health/detailed', async (req, res) => {
   } else {
     checks.queues = {
       status: 'paused',
-      message: 'Background queues paused due to Redis unavailability',
+      message: 'Background queues paused: database unavailable',
       details: {},
     };
   }
@@ -168,7 +150,7 @@ router.get('/health/detailed', async (req, res) => {
     };
   }
 
-  // Critical dependencies: database is essential. Redis / Ollama / Queues may be partial/degraded in dev.
+  // Critical dependencies: database is essential. Ollama / Queues may be partial/degraded in dev.
   const criticalOk = checks.database.status === 'healthy';
   const hasErrors = Object.values(checks).some(c => c.status === 'unhealthy');
   const allHealthy = Object.values(checks).every(c => c.status === 'healthy');

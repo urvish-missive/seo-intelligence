@@ -5,7 +5,6 @@
 import prisma from '../../config/database.js';
 import { addSyncJob, cancelSyncJob } from '../../queues/sync.queue.js';
 import { syncLockService } from './syncLock.service.js';
-import { isRedisAvailable } from '../../config/redis.js';
 import { ga4DataService } from '../../modules/integrations/ga4/ga4Data.service.js';
 import { gscDataService } from '../../modules/integrations/gsc/gscData.service.js';
 import { clarityImportService } from '../../modules/integrations/clarity/clarityImport.service.js';
@@ -132,11 +131,10 @@ export class SyncOrchestratorService {
       user: { id: user?.id, email: user?.email },
     };
 
-    // 4. Dispatch job: If Redis is available, queue via BullMQ; otherwise run direct async task
-    if (isRedisAvailable()) {
+    // 4. Dispatch job to the MySQL job queue; if that fails, run it directly in this process
+    {
       try {
         const queuedJob = await addSyncJob(payload, {
-          // BullMQ custom job ids must not contain ':'
           jobId: `sync-${websiteId}-${prov}-${syncJob.id}`,
         });
 
@@ -145,7 +143,7 @@ export class SyncOrchestratorService {
         await prisma.syncJob.update({
           where: { id: syncJob.id },
           data: { bullmqJobId: String(queuedJob.id) },
-        }).catch((e) => logger.warn(`Could not store BullMQ job id: ${e.message}`));
+        }).catch((e) => logger.warn(`Could not store queue job id: ${e.message}`));
 
         return {
           jobId: syncJob.id,
@@ -156,11 +154,11 @@ export class SyncOrchestratorService {
           message: `${prov} sync job successfully queued for background processing.`,
         };
       } catch (queueErr) {
-        logger.warn(`Failed to push to BullMQ queue, executing in direct background: ${queueErr.message}`);
+        logger.warn(`Failed to queue sync job, executing in direct background: ${queueErr.message}`);
       }
     }
 
-    // 5. Fallback: Run asynchronously in Node process if Redis is unavailable
+    // 5. Fallback: run asynchronously in this Node process if queueing failed
     this.runDirectSyncAsync(syncJob.id, payload);
 
     return {

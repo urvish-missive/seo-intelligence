@@ -26,7 +26,7 @@ The **Missive SEO Intelligence Platform** is a complete, multi-tenant SEO intell
 - **Runtime:** Node.js (v20+ LTS)
 - **Framework:** Express.js (Modular Monolith)
 - **Database & ORM:** MySQL 8.0 with Prisma ORM
-- **Cache & Queues:** Redis 7 with BullMQ
+- **Background jobs:** MySQL-backed job queue (no Redis)
 - **Security & Crypto:** Argon2id, AES-256-GCM, HMAC-SHA256, Helmet, express-rate-limit
 
 ### Local AI & Integrations
@@ -52,7 +52,7 @@ The **Missive SEO Intelligence Platform** is a complete, multi-tenant SEO intell
 | **Phase 9** | Model Context Protocol Server | ✅ **Completed** | Official MCP SDK, 20 tools, 3 resources, 3 prompts, STDIO & HTTP |
 | **Phase 10** | Reporting & Export System | ✅ **Completed** | 6 report templates, PDFKit generator, ExcelJS with formula injection defense |
 | **Phase 11** | Security Audit & QA | ✅ **Completed** | 24 test suites, 183 tests passed (100%), tenant isolation verification |
-| **Phase 12** | Deployment & Handover | ✅ **Completed** | Docker Compose, PM2 ecosystem, Nginx config, CI/CD, backup & recovery runbook |
+| **Phase 12** | Deployment & Handover | ✅ **Completed** | PM2 ecosystem, Nginx config, CI/CD, backup & recovery runbook |
 
 ---
 
@@ -63,7 +63,7 @@ missive-seo-intelligence/
 ├── backend/                  # Node.js + Express backend application
 │   ├── prisma/               # Prisma schema, migrations, and seed scripts
 │   ├── src/
-│   │   ├── config/           # Database, Redis, Environment, Logger
+│   │   ├── config/           # Database, Environment, Logger
 │   │   ├── middleware/       # Auth, RBAC, Tenant Isolation, Rate Limiters, Error Handling
 │   │   ├── modules/          # Domain modules (Auth, Clients, Websites, Integrations, etc.)
 │   │   ├── queues/           # BullMQ queue producers and configs
@@ -81,8 +81,6 @@ missive-seo-intelligence/
 ├── docs/                     # Comprehensive engineering & operations documentation
 ├── scripts/                  # Automated backup and restoration shell scripts
 ├── .github/workflows/        # Automated CI/CD pipelines
-├── docker-compose.yml        # Development infrastructure (MySQL 8 + Redis 7)
-├── docker-compose.prod.yml   # Production containerized deployment configuration
 ├── nginx.conf                # Production reverse proxy configuration
 └── ecosystem.config.cjs      # PM2 process manager configuration
 ```
@@ -91,11 +89,13 @@ missive-seo-intelligence/
 
 ## 5. Quick Start (Local Development)
 
-### 1. Launch Infrastructure
-Start MySQL and Redis using Docker Compose:
+### 1. Database
+Install MySQL 8 (locally or a hosted MySQL) and create an empty database, e.g. `missive_seo`.
+Put its connection string in `backend/.env`:
 ```bash
-docker compose up -d
+DATABASE_URL=mysql://USER:PASSWORD@HOST:3306/missive_seo
 ```
+No Redis is needed: background jobs (syncs, reports, SEO analysis) are queued in MySQL.
 
 ### 2. Start Local AI
 Start Ollama and pull the recommended model:
@@ -109,7 +109,7 @@ ollama pull qwen2.5:7b
 cd backend
 cp ../.env.example .env
 npm install
-npx prisma migrate dev
+npx prisma db push
 npm run db:seed
 npm run dev
 ```
@@ -133,7 +133,7 @@ Open your browser at `http://localhost:5173`.
 - Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `backend/.env`. In Google Cloud, enable the Google Search Console API and Google Analytics Data API, and register the exact `GOOGLE_REDIRECT_URI` as an authorized redirect URI.
 - Connect the Google account in the app, then associate the correct Search Console property with each website. OAuth connection alone does not select a property or import its metrics.
 - Create a Microsoft Clarity Data Export API token, connect the project, map it to the website, then run a Clarity sync. Clarity's export API is limited to rolling windows of 1–3 days and has a per-project daily request quota.
-- Start `npm run workers` in a separate backend terminal for queued and scheduled syncs. If Redis is not running, manual sync falls back to a background task in the API process; keep that process running until the job completes.
+- The API server (`npm run dev` / `npm start`) also runs the background workers. Jobs are stored in MySQL, so a restart resumes them.
 - For the local AI assistant, keep Ollama running at `OLLAMA_BASE_URL` and install the exact configured `OLLAMA_MODEL` (default `qwen2.5:7b`). Check `GET /api/v1/workspaces/:workspaceId/ai/health` or the AI status in the app if responses are unavailable.
 - For a local MCP smoke check, open another terminal in `backend` and run `npm run mcp:stdio`. The backend also mounts Streamable HTTP MCP at `/api/v1/mcp` for clients using a workspace MCP token.
 - For an MCP desktop client, run `backend/src/mcp/transports/stdio.transport.js` from the `backend` directory so it loads `backend/.env`. Avoid copying database passwords or encryption keys into shared MCP config files.

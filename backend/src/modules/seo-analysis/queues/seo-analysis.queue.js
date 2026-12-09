@@ -1,8 +1,8 @@
 // backend/src/modules/seo-analysis/queues/seo-analysis.queue.js
 // BullMQ queue producer for dispatching background SEO Analysis Engine jobs.
 
-import { Queue } from 'bullmq';
-import { defaultJobOptions, getBullMQConnection } from '../../../queues/queue.config.js';
+import { Queue } from '../../../queues/mysqlQueue.js';
+import { defaultJobOptions } from '../../../queues/queue.config.js';
 import logger from '../../../utils/logger.js';
 
 export const ANALYSIS_QUEUE_NAME = 'missive-seo-analysis';
@@ -11,14 +11,12 @@ let analysisQueue = null;
 
 export function getAnalysisQueue() {
   if (!analysisQueue) {
-    const connection = getBullMQConnection();
     analysisQueue = new Queue(ANALYSIS_QUEUE_NAME, {
-      connection,
       defaultJobOptions,
     });
 
     analysisQueue.on('error', (err) => {
-      logger.warn(`BullMQ Analysis Queue Error: ${err.message}`);
+      logger.warn(`Analysis queue error: ${err.message}`);
     });
   }
   return analysisQueue;
@@ -38,7 +36,7 @@ export async function addAnalysisJob(payload, customOptions = {}) {
     ...customOptions,
   });
 
-  logger.info(`Queued BullMQ SEO Analysis job ${job.id} for website ${payload.websiteId}`);
+  logger.info(`Queued SEO Analysis job ${job.id} for website ${payload.websiteId}`);
   return job;
 }
 

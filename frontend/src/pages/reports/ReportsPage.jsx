@@ -750,7 +750,7 @@ export default function ReportsPage() {
             <div>
               <h2 className="text-base font-semibold text-surface-900">Automated Recurring Schedules</h2>
               <p className="text-xs text-surface-500 mt-0.5">
-                Powered by BullMQ & Redis queues with automatic retry handling.
+                Runs on the background job queue with automatic retry handling.
               </p>
             </div>
             <button
@@ -1107,7 +1107,7 @@ export default function ReportsPage() {
                   }).unwrap();
 
                   setIsScheduleModalOpen(false);
-                  alert('Schedule created successfully in BullMQ queue!');
+                  alert('Schedule created successfully!');
                 } catch (err) {
                   alert(`Failed creating schedule: ${err?.data?.message || err.message}`);
                 }

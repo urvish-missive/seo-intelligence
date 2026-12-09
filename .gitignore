@@ -207,3 +207,6 @@ desktop.ini
 # AI Assistant local memory & session metadata
 .claude/settings.local.json
 CLAUDE.local.md
+
+# Database dumps (contain client data and encrypted tokens) — never commit
+database-export/

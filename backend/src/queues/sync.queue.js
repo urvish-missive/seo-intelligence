@@ -1,9 +1,8 @@
 // backend/src/queues/sync.queue.js
 // BullMQ Sync Queue producer for dispatching background synchronisation tasks.
 
-import { Queue } from 'bullmq';
-import { SYNC_QUEUE_NAME, defaultJobOptions, getBullMQConnection } from './queue.config.js';
-import { isRedisAvailable } from '../config/redis.js';
+import { Queue } from './mysqlQueue.js';
+import { SYNC_QUEUE_NAME, defaultJobOptions } from './queue.config.js';
 import logger from '../utils/logger.js';
 
 let syncQueue = null;
@@ -13,14 +12,12 @@ let syncQueue = null;
  */
 export function getSyncQueue() {
   if (!syncQueue) {
-    const connection = getBullMQConnection();
     syncQueue = new Queue(SYNC_QUEUE_NAME, {
-      connection,
       defaultJobOptions,
     });
 
     syncQueue.on('error', (err) => {
-      logger.warn(`BullMQ Queue Error: ${err.message}`);
+      logger.warn(`Sync queue error: ${err.message}`);
     });
   }
   return syncQueue;
@@ -45,7 +42,7 @@ export async function addSyncJob(payload, customOptions = {}) {
     ...customOptions,
   });
 
-  logger.info(`Queued BullMQ job ${job.id} for ${payload.provider} (websiteId: ${payload.websiteId})`);
+  logger.info(`Queued sync job ${job.id} for ${payload.provider} (websiteId: ${payload.websiteId})`);
   return job;
 }
 
@@ -91,7 +88,7 @@ export async function cancelSyncJob(jobId) {
   }
 
   await job.remove();
-  logger.info(`Cancelled BullMQ job ${jobId}`);
+  logger.info(`Cancelled sync job ${jobId}`);
   return true;
 }
 

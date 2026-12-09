@@ -1,8 +1,8 @@
 // backend/src/modules/reports/schedulers/report.queue.js
 // BullMQ Queue Producer for Background Report Generation and Scheduled Runs.
 
-import { Queue } from 'bullmq';
-import { defaultJobOptions, getBullMQConnection } from '../../../queues/queue.config.js';
+import { Queue } from '../../../queues/mysqlQueue.js';
+import { defaultJobOptions } from '../../../queues/queue.config.js';
 import logger from '../../../utils/logger.js';
 
 export const REPORT_QUEUE_NAME = 'missive-seo-reports';
@@ -11,14 +11,12 @@ let reportQueue = null;
 
 export function getReportQueue() {
   if (!reportQueue) {
-    const connection = getBullMQConnection();
     reportQueue = new Queue(REPORT_QUEUE_NAME, {
-      connection,
       defaultJobOptions,
     });
 
     reportQueue.on('error', (err) => {
-      logger.warn(`BullMQ Report Queue Error: ${err.message}`);
+      logger.warn(`Report queue error: ${err.message}`);
     });
   }
   return reportQueue;
@@ -74,7 +72,7 @@ export async function registerRepeatableSchedule({
     }
   );
 
-  logger.info(`Registered BullMQ repeatable schedule for ${scheduleId} with pattern ${cronExpr} (${timezone})`);
+  logger.info(`Registered repeatable report schedule for ${scheduleId} with pattern ${cronExpr} (${timezone})`);
   return job;
 }
 
@@ -89,7 +87,7 @@ export async function removeRepeatableSchedule(scheduleId) {
 
     if (existing) {
       await queue.removeRepeatableByKey(existing.key);
-      logger.info(`Removed BullMQ repeatable schedule ${scheduleId}`);
+      logger.info(`Removed repeatable report schedule ${scheduleId}`);
       return true;
     }
     return false;

@@ -1,7 +1,6 @@
 // backend/src/queues/queue.config.js
-// BullMQ configuration, connection factory, and default job options.
+// Queue names and default job options (jobs are stored in MySQL, see mysqlQueue.js).
 
-import { getRedisConnectionOptions } from '../config/redis.js';
 import { env } from '../config/environment.js';
 
 export const SYNC_QUEUE_NAME = 'missive-seo-sync';
@@ -26,15 +25,7 @@ export const defaultJobOptions = {
   },
 };
 
-/**
- * Returns connection options formatted specifically for BullMQ.
- */
-export function getBullMQConnection() {
-  return getRedisConnectionOptions();
-}
-
 export default {
   SYNC_QUEUE_NAME,
   defaultJobOptions,
-  getBullMQConnection,
 };

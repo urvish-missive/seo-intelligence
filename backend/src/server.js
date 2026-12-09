@@ -4,7 +4,6 @@
 import { createApp } from './app.js';
 import { env } from './config/environment.js';
 import prisma from './config/database.js';
-import { getRedisClient, closeRedisClient } from './config/redis.js';
 import { startSyncWorker, closeSyncWorker } from './workers/sync.worker.js';
 import { closeSyncQueue } from './queues/sync.queue.js';
 import { startAnalysisWorker, stopAnalysisWorker } from './modules/seo-analysis/workers/seo-analysis.worker.js';
@@ -25,13 +24,10 @@ async function start() {
     process.exit(1);
   }
 
-  // Initialise Redis and background job processing (non-blocking)
-  const redis = getRedisClient();
-  if (redis) {
-    startSyncWorker();
-    startAnalysisWorker();
-    startReportWorker();
-  }
+  // Background job processing (jobs are stored in MySQL)
+  startSyncWorker();
+  startAnalysisWorker();
+  startReportWorker();
 
   // Initialize automated background sync scheduler
   await syncSchedulerService.initScheduler();
@@ -59,7 +55,6 @@ async function start() {
     await stopAnalysisWorker();
     await closeSyncWorker();
     await closeSyncQueue();
-    await closeRedisClient();
 
     server.close(async () => {
       await prisma.$disconnect();

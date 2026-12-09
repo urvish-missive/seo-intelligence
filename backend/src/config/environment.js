@@ -12,14 +12,6 @@ const envSchema = z.object({
   // Database
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
 
-  // Redis
-  REDIS_HOST: z.string().default('127.0.0.1'),
-  REDIS_PORT: z.string().default('6379').transform(Number),
-  REDIS_USERNAME: z.string().optional(),
-  REDIS_PASSWORD: z.string().optional(),
-  REDIS_TLS: z.string().default('false').transform(v => v === 'true'),
-  REDIS_URL: z.string().optional(),
-
   // CORS Origins (comma-separated or single)
   CORS_ORIGINS: z.string().optional(),
   // Extra public addresses of the app (e.g. Vercel frontend URL), comma-separated

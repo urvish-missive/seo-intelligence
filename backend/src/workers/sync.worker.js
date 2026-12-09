@@ -2,8 +2,8 @@
 // BullMQ Worker for processing Google Analytics 4, Google Search Console, and Microsoft Clarity sync jobs.
 // Handles concurrency controls, exponential backoff, error classification, checkpoints, and graceful shutdown.
 
-import { Worker, DelayedError } from 'bullmq';
-import { SYNC_QUEUE_NAME, getBullMQConnection } from '../queues/queue.config.js';
+import { Worker, DelayedError } from '../queues/mysqlQueue.js';
+import { SYNC_QUEUE_NAME } from '../queues/queue.config.js';
 import { syncLockService } from '../services/sync/syncLock.service.js';
 import { ga4DataService } from '../modules/integrations/ga4/ga4Data.service.js';
 import { gscDataService } from '../modules/integrations/gsc/gscData.service.js';
@@ -238,10 +238,8 @@ export function startSyncWorker(concurrency = 5) {
     return syncWorker;
   }
 
-  const connection = getBullMQConnection();
 
   syncWorker = new Worker(SYNC_QUEUE_NAME, processSyncJob, {
-    connection,
     concurrency,
     limiter: {
       max: 10,

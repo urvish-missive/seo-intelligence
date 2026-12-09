@@ -1,9 +1,8 @@
 // backend/src/modules/seo-analysis/workers/seo-analysis.worker.js
 // BullMQ Worker for executing background SEO Analysis Engine jobs.
 
-import { Worker } from 'bullmq';
+import { Worker } from '../../../queues/mysqlQueue.js';
 import { ANALYSIS_QUEUE_NAME } from '../queues/seo-analysis.queue.js';
-import { getBullMQConnection } from '../../../queues/queue.config.js';
 import { seoAnalysisService } from '../services/seo-analysis.service.js';
 import logger from '../../../utils/logger.js';
 
@@ -35,9 +34,7 @@ async function processAnalysisJob(job) {
 export function startAnalysisWorker() {
   if (analysisWorker) return analysisWorker;
 
-  const connection = getBullMQConnection();
   analysisWorker = new Worker(ANALYSIS_QUEUE_NAME, processAnalysisJob, {
-    connection,
     concurrency: 2,
   });
 

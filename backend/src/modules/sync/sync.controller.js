@@ -3,7 +3,7 @@
 
 import { syncOrchestratorService } from '../../services/sync/syncOrchestrator.service.js';
 import { syncSchedulerService } from '../../services/sync/syncScheduler.service.js';
-import { getRedisHealthSummary } from '../../utils/redisHealth.js';
+import { queueHealth } from '../../queues/mysqlQueue.js';
 import { BadRequestError } from '../../middleware/errorHandler.js';
 
 export class SyncController {
@@ -166,7 +166,7 @@ export class SyncController {
    */
   async getHealth(req, res, next) {
     try {
-      const health = await getRedisHealthSummary();
+      const health = { isAvailable: true, ...(await queueHealth()), timestamp: new Date().toISOString() };
       res.json({
         success: true,
         data: health,

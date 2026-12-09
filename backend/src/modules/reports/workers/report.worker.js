@@ -1,9 +1,8 @@
 // backend/src/modules/reports/workers/report.worker.js
 // BullMQ Background Worker processing asynchronous PDF and Excel generation tasks.
 
-import { Worker } from 'bullmq';
+import { Worker } from '../../../queues/mysqlQueue.js';
 import prisma from '../../../config/database.js';
-import { getBullMQConnection } from '../../../queues/queue.config.js';
 import { REPORT_QUEUE_NAME } from '../schedulers/report.queue.js';
 import { reportDataAggregatorService } from '../services/report-data-aggregator.service.js';
 import { pdfReportGenerator } from '../generators/pdf-report.generator.js';
@@ -17,7 +16,6 @@ let reportWorker = null;
 export function startReportWorker() {
   if (reportWorker) return reportWorker;
 
-  const connection = getBullMQConnection();
 
   reportWorker = new Worker(
     REPORT_QUEUE_NAME,
@@ -248,7 +246,6 @@ export function startReportWorker() {
       }
     },
     {
-      connection,
       concurrency: 2,
     }
   );
@@ -264,6 +261,6 @@ export async function stopReportWorker() {
   if (reportWorker) {
     await reportWorker.close();
     reportWorker = null;
-    logger.info('[ReportWorker] BullMQ Report Worker gracefully closed');
+    logger.info('[ReportWorker] Report worker gracefully closed');
   }
 }

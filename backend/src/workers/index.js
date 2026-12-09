@@ -3,7 +3,6 @@
 // Used in production when worker processes are isolated from the web API server.
 
 import prisma from '../config/database.js';
-import { getRedisClient, closeRedisClient } from '../config/redis.js';
 import { startSyncWorker, closeSyncWorker } from './sync.worker.js';
 import { startAnalysisWorker, stopAnalysisWorker } from '../modules/seo-analysis/workers/seo-analysis.worker.js';
 import { startReportWorker, stopReportWorker } from '../modules/reports/workers/report.worker.js';
@@ -21,13 +20,7 @@ async function startWorkers() {
     process.exit(1);
   }
 
-  const redis = getRedisClient();
-  if (!redis) {
-    logger.error('[Workers] Redis client not available. Cannot start background workers.');
-    process.exit(1);
-  }
-
-  // Start all 3 BullMQ workers
+  // Start all 3 workers (jobs are stored in MySQL)
   const syncWorker = startSyncWorker();
   const analysisWorker = startAnalysisWorker();
   const reportWorker = startReportWorker();
@@ -39,7 +32,7 @@ async function startWorkers() {
 ║  Sync Worker:      Active (Concurrency: 3)         ║
 ║  Analysis Worker:  Active (Concurrency: 2)         ║
 ║  Report Worker:    Active (Concurrency: 2)         ║
-║  Redis Connection: OK                              ║
+║  Job queue:        MySQL                           ║
 ║  Mode:             Standalone Worker Cluster       ║
 ╚════════════════════════════════════════════════════╝
   `);
@@ -51,7 +44,6 @@ async function startWorkers() {
       await stopAnalysisWorker();
       await closeSyncWorker();
       await closeSyncQueue();
-      await closeRedisClient();
       await prisma.$disconnect();
       logger.info('[Workers] All background workers stopped cleanly.');
       process.exit(0);

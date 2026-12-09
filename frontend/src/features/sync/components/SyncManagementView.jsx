@@ -123,7 +123,7 @@ export default function SyncManagementView({ workspaceId, websiteId }) {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner: Queue & Redis Health */}
+      {/* Top Banner: job queue health */}
       <div className="card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface-50/60 border border-surface-200">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center border border-brand-200">
@@ -139,7 +139,7 @@ export default function SyncManagementView({ workspaceId, websiteId }) {
                     : 'bg-amber-100 text-amber-800'
                 }`}
               >
-                {health?.connected ? 'Redis + BullMQ Active' : 'Direct Async Mode'}
+                {health?.connected ? 'MySQL Job Queue Active' : 'Direct Async Mode'}
               </span>
             </div>
             <p className="text-xs text-surface-500 mt-0.5">

@@ -1894,3 +1894,57 @@ model WorkspaceEmailConfig {
 
   @@map("workspace_email_configs")
 }
+
+// ─── Background jobs (MySQL replaces Redis/BullMQ) ──────────────────────
+
+/// One background job (sync, report, SEO analysis). Workers claim due rows.
+model QueueJob {
+  id           String    @id @db.VarChar(191)
+  queue        String    @db.VarChar(64)
+  name         String    @db.VarChar(191)
+  data         Json
+  opts         Json
+  /// waiting | delayed | active | completed | failed
+  status       String    @db.VarChar(16)
+  priority     Int       @default(0)
+  attemptsMade Int       @default(0) @map("attempts_made")
+  progress     Json?
+  result       Json?
+  failedReason String?   @map("failed_reason") @db.Text
+  runAt        DateTime  @map("run_at") @db.DateTime(3)
+  lockToken    String?   @map("lock_token") @db.VarChar(64)
+  lockedUntil  DateTime? @map("locked_until") @db.DateTime(3)
+  processedOn  DateTime? @map("processed_on") @db.DateTime(3)
+  finishedOn   DateTime? @map("finished_on") @db.DateTime(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@index([queue, status, runAt])
+  @@index([lockToken])
+  @@map("queue_jobs")
+}
+
+/// Repeating job (e.g. scheduled report) that adds a QueueJob at each cron time.
+model QueueSchedule {
+  id        String   @id @db.VarChar(191)
+  queue     String   @db.VarChar(64)
+  name      String   @db.VarChar(191)
+  pattern   String   @db.VarChar(120)
+  tz        String   @default("UTC") @db.VarChar(64)
+  data      Json
+  nextRunAt DateTime @map("next_run_at") @db.DateTime(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+
+  @@index([queue, nextRunAt])
+  @@map("queue_schedules")
+}
+
+/// Short-lived lock so the same website/provider never syncs twice at once.
+model AppLock {
+  key       String   @id @db.VarChar(191)
+  owner     String   @db.VarChar(64)
+  expiresAt DateTime @map("expires_at") @db.DateTime(3)
+
+  @@map("app_locks")
+}
