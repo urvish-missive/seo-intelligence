@@ -9,6 +9,8 @@ const globalForPrisma = globalThis;
 const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
+    // Built from DB_* parts when those are used (see config/environment.js)
+    datasources: { db: { url: env.DATABASE_URL } },
     log: env.LOG_SQL ? ['query', 'info', 'warn', 'error'] : ['warn', 'error'],
   });
 

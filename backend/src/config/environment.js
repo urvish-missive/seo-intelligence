@@ -10,7 +10,8 @@ const envSchema = z.object({
   FRONTEND_URL: z.string().url().default('http://localhost:5173'),
 
   // Database
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  // Either DATABASE_URL, or DB_HOST + DB_PORT + DB_USER + DB_PASSWORD + DB_NAME (see applyDatabaseParts)
+  DATABASE_URL: z.string().min(1, 'Set DATABASE_URL, or DB_HOST, DB_USER, DB_PASSWORD and DB_NAME'),
 
   // CORS Origins (comma-separated or single)
   CORS_ORIGINS: z.string().optional(),
@@ -78,7 +79,51 @@ const envSchema = z.object({
   SMTP_FROM_EMAIL: z.string().trim().optional(),
 });
 
+/**
+ * Database settings may be given as separate parts (DB_HOST, DB_PORT, DB_USER,
+ * DB_PASSWORD, DB_NAME) instead of DATABASE_URL. When DB_HOST is set the parts win,
+ * and are turned into DATABASE_URL here (user and password safely encoded), before
+ * Prisma reads it.
+ */
+function applyDatabaseParts() {
+  const { DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME } = process.env;
+
+  // DATABASE_URL may reference the parts, e.g. mysql://${DB_USER}:${DB_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}?...
+  // Neither Node nor hosting panels fill these in, so do it here (values URL-encoded, so any password works).
+  const template = process.env.DATABASE_URL;
+  if (template?.includes('${')) {
+    const unset = [];
+    process.env.DATABASE_URL = template.replace(/\$\{(\w+)\}/g, (_, name) => {
+      const value = process.env[name];
+      if (value === undefined || value === '') {
+        if (name !== 'DB_PASSWORD') unset.push(name);
+        return '';
+      }
+      return name === 'DB_HOST' || name === 'DB_PORT' ? value.trim() : encodeURIComponent(name === 'DB_PASSWORD' ? value : value.trim());
+    });
+    if (unset.length) {
+      console.error(`❌ DATABASE_URL uses ${unset.map((n) => '${' + n + '}').join(', ')} but ${unset.length > 1 ? 'they are' : 'it is'} not set.`);
+      process.exit(1);
+    }
+    return;
+  }
+
+  if (!DB_HOST?.trim()) return;
+
+  const missing = ['DB_USER', 'DB_NAME'].filter((k) => !process.env[k]?.trim());
+  if (missing.length) {
+    console.error(`❌ DB_HOST is set but ${missing.join(' and ')} ${missing.length > 1 ? 'are' : 'is'} empty.`);
+    process.exit(1);
+  }
+
+  const auth = encodeURIComponent(DB_USER.trim()) + (DB_PASSWORD ? `:${encodeURIComponent(DB_PASSWORD)}` : '');
+  const port = DB_PORT?.trim() || '3306';
+  const params = process.env.DB_PARAMS?.trim() || 'connection_limit=10';
+  process.env.DATABASE_URL = `mysql://${auth}@${DB_HOST.trim()}:${port}/${encodeURIComponent(DB_NAME.trim())}?${params}`;
+}
+
 function loadEnvironment() {
+  applyDatabaseParts();
   const result = envSchema.safeParse(process.env);
 
   if (!result.success) {

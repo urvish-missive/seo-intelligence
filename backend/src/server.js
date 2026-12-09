@@ -26,27 +26,30 @@ function warnAboutProductionSettings() {
   for (const w of warnings) logger.warn(`[Config] ${w}`);
 }
 
-async function start() {
-  // Test database connection before accepting requests
-  try {
-    await prisma.$connect();
-    logger.info('Database: Connected successfully');
-  } catch (err) {
-    logger.error('Database: Failed to connect', { error: err.message });
-    logger.error('Ensure MySQL is running and DATABASE_URL in .env is correct.');
-    process.exit(1);
-  }
+const DB_RETRY_MS = 15000;
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Connect to MySQL, retrying until it works (a wrong DATABASE_URL is logged, not fatal). */
+async function connectDatabase(isStopping) {
+  for (let attempt = 1; !isStopping(); attempt++) {
+    try {
+      await prisma.$connect();
+      logger.info('Database: Connected successfully');
+      return true;
+    } catch (err) {
+      logger.error(`Database: Failed to connect (attempt ${attempt}); retrying in ${DB_RETRY_MS / 1000}s`, { error: err.message });
+      if (attempt === 1) logger.error('Check the database settings (DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME or DATABASE_URL).');
+      await wait(DB_RETRY_MS);
+    }
+  }
+  return false;
+}
+
+function start() {
   warnAboutProductionSettings();
 
-  // Background job processing (jobs are stored in MySQL)
-  startSyncWorker();
-  startAnalysisWorker();
-  startReportWorker();
-
-  // Initialize automated background sync scheduler
-  await syncSchedulerService.initScheduler();
-
+  // Listen first: hosts such as Hostinger (LiteSpeed) require listen() within a few seconds.
+  // The database and background jobs start right after, without holding up the port.
   const server = app.listen(env.PORT, () => {
     logger.info(`
 ╔════════════════════════════════════════════════════╗
@@ -97,6 +100,15 @@ async function start() {
     logger.error('Uncaught exception:', { error: err.message, stack: err.stack });
     process.exit(1);
   });
+
+  // Database, then background job processing (jobs are stored in MySQL)
+  (async () => {
+    if (!(await connectDatabase(() => shuttingDown))) return;
+    startSyncWorker();
+    startAnalysisWorker();
+    startReportWorker();
+    await syncSchedulerService.initScheduler();
+  })().catch((err) => logger.error('Background startup failed', { error: err.message, stack: err.stack }));
 }
 
 start();
