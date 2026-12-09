@@ -13,6 +13,19 @@ import logger from './utils/logger.js';
 
 const app = createApp();
 
+/** Log settings that still point at a local machine when running in production. */
+function warnAboutProductionSettings() {
+  if (env.NODE_ENV !== 'production') return;
+  const local = (v) => /localhost|127\.0\.0\.1/.test(String(v || ''));
+  const warnings = [];
+  if (local(env.FRONTEND_URL)) warnings.push('FRONTEND_URL points at localhost: set it to the live frontend address.');
+  if (local(env.GOOGLE_REDIRECT_URI)) warnings.push('GOOGLE_REDIRECT_URI points at localhost: Google connections will fail.');
+  if (!env.CROSS_SITE_COOKIES) warnings.push('CROSS_SITE_COOKIES is not true: if the frontend is on another domain, users get signed out on refresh.');
+  if (local(env.OLLAMA_BASE_URL)) warnings.push('OLLAMA_BASE_URL points at localhost: AI assistant features are unavailable on this server.');
+  if (!env.SMTP_HOST) warnings.push('SMTP_HOST is not set: emails only work for workspaces with their own SMTP settings.');
+  for (const w of warnings) logger.warn(`[Config] ${w}`);
+}
+
 async function start() {
   // Test database connection before accepting requests
   try {
@@ -23,6 +36,8 @@ async function start() {
     logger.error('Ensure MySQL is running and DATABASE_URL in .env is correct.');
     process.exit(1);
   }
+
+  warnAboutProductionSettings();
 
   // Background job processing (jobs are stored in MySQL)
   startSyncWorker();
@@ -47,9 +62,17 @@ async function start() {
     `);
   });
 
-  // Graceful shutdown
+  // Graceful shutdown (forced after 20 s so a redeploy never hangs)
+  let shuttingDown = false;
   async function shutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info(`${signal} received — shutting down gracefully`);
+    setTimeout(() => {
+      logger.warn('Shutdown took too long; exiting now. Unfinished jobs resume on the next start.');
+      process.exit(0);
+    }, 20000).unref();
+    server.closeIdleConnections?.();
     syncSchedulerService.stopScheduler();
     await stopReportWorker();
     await stopAnalysisWorker();

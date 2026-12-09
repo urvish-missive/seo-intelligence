@@ -35,6 +35,11 @@ import mcpAdminRoutes from './mcp/routes/mcp-admin.routes.js';
 export function createApp() {
   const app = express();
 
+  // Behind the hosting proxy: take the visitor's IP from X-Forwarded-For (rate limits, logs)
+  const proxyHops = env.TRUST_PROXY ?? (env.NODE_ENV === 'production' ? '1' : '0');
+  app.set('trust proxy', /^\d+$/.test(proxyHops) ? Number(proxyHops) : proxyHops);
+  app.disable('x-powered-by');
+
   // ─── Security headers ───────────────────────────────────────────────
   app.use(
     helmet({

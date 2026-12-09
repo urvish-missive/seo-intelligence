@@ -2,6 +2,7 @@
 // Secure report storage abstraction with path validation and streaming downloads.
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { env } from '../../../config/environment.js';
 import logger from '../../../utils/logger.js';
@@ -9,7 +10,11 @@ import { NotFoundError, BadRequestError } from '../../../middleware/errorHandler
 
 export class ReportStorageService {
   constructor() {
-    this.storageDir = path.resolve(process.cwd(), env.REPORTS_DIR || './storage/reports');
+    // Production default is in the home folder so files survive redeploys (each deploy gets a fresh build folder)
+    const fallback = env.NODE_ENV === 'production'
+      ? path.join(os.homedir(), 'missive-seo-storage', 'reports')
+      : './storage/reports';
+    this.storageDir = path.resolve(process.cwd(), env.REPORTS_DIR || fallback);
     this.ensureStorageDirExists();
   }
 
@@ -74,7 +79,7 @@ export class ReportStorageService {
   createReadStream(filename) {
     const { absolutePath } = this.resolveFilePath(filename);
     if (!fs.existsSync(absolutePath)) {
-      throw new NotFoundError('Requested report file was not found on server storage.');
+      throw new NotFoundError('This report file is no longer on the server. Generate the report again to download it.');
     }
     return fs.createReadStream(absolutePath);
   }

@@ -20,6 +20,9 @@ const envSchema = z.object({
   PUBLIC_API_URL: z.string().url().optional(),
   // 'true' when the frontend is on another site (Vercel): refresh cookie becomes SameSite=None; Secure
   CROSS_SITE_COOKIES: z.string().default('false').transform((v) => v === 'true'),
+  // Proxy hops in front of the app (hosting panel / load balancer), so rate limits see each
+  // visitor's real IP. Defaults to 1 in production, 0 locally. Use 0 if the app is reached directly.
+  TRUST_PROXY: z.string().optional(),
 
   // JWT
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
@@ -60,9 +63,13 @@ const envSchema = z.object({
   // Logging
   LOG_LEVEL: z.enum(['error', 'warn', 'info', 'debug']).default('info'),
   LOG_SQL: z.string().default('false').transform(v => v === 'true'),
+  // Optional folder for rotated log files. Unset: console only (hosting panels collect it).
+  LOG_DIR: z.string().optional(),
 
   // Reports & File Storage
-  REPORTS_DIR: z.string().default('./storage/reports'),
+  // Where generated PDF/Excel files are kept; must survive redeploys. Production default:
+  // <home folder>/missive-seo-storage/reports, outside the app's build folder.
+  REPORTS_DIR: z.string().optional(),
   FILE_STORAGE_PATH: z.string().default('./storage/reports'),
 
   // Email / SMTP (optional global defaults; workspaces can also configure their own SMTP)

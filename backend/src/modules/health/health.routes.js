@@ -43,7 +43,7 @@ router.get('/health/detailed', async (req, res) => {
     checks.database = { status: 'healthy', message: 'Connected' };
   } catch (err) {
     logger.warn('Health: Database check failed', { error: err.message });
-    checks.database = { status: 'unhealthy', message: err.message };
+    checks.database = { status: 'unhealthy', message: env.NODE_ENV === 'production' ? 'Unavailable' : err.message };
   }
 
   // ─── Job queues check (stored in MySQL) ────────────────────────────
