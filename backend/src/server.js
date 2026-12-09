@@ -27,6 +27,17 @@ function warnAboutProductionSettings() {
 }
 
 const DB_RETRY_MS = 15000;
+
+/** user@host:port/database from DATABASE_URL, without the password, for log messages. */
+function describeDatabaseTarget() {
+  try {
+    const u = new URL(env.DATABASE_URL);
+    const pw = u.password ? 'with a password' : 'with NO password';
+    return `user ${decodeURIComponent(u.username)} ${pw} at ${u.hostname}:${u.port || 3306}, database ${decodeURIComponent(u.pathname.slice(1))}`;
+  } catch {
+    return 'an address that is not a valid mysql:// URL (check DATABASE_URL)';
+  }
+}
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Connect to MySQL, retrying until it works (a wrong DATABASE_URL is logged, not fatal). */
@@ -37,8 +48,12 @@ async function connectDatabase(isStopping) {
       logger.info('Database: Connected successfully');
       return true;
     } catch (err) {
-      logger.error(`Database: Failed to connect (attempt ${attempt}); retrying in ${DB_RETRY_MS / 1000}s`, { error: err.message });
-      if (attempt === 1) logger.error('Check the database settings (DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME or DATABASE_URL).');
+      // The reason goes in the message itself: hosting log viewers often show only that line
+      const reason = String(err.message || err).split('\n').map((l) => l.trim()).filter(Boolean).join(' ');
+      logger.error(`Database: Failed to connect (attempt ${attempt}): ${reason} Retrying in ${DB_RETRY_MS / 1000}s.`);
+      if (attempt === 1) {
+        logger.error(`Database: tried ${describeDatabaseTarget()}. Check DB_HOST, DB_PORT, DB_USER, DB_PASSWORD and DB_NAME.`);
+      }
       await wait(DB_RETRY_MS);
     }
   }
