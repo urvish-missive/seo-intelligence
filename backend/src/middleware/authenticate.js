@@ -2,8 +2,22 @@
 // JWT authentication middleware — verifies access token and establishes user security context.
 
 import { verifyAccessToken } from '../modules/auth/auth.utils.js';
-import { UnauthorisedError, ForbiddenError } from './errorHandler.js';
+import { UnauthorisedError, ForbiddenError, AppError } from './errorHandler.js';
 import prisma from '../config/database.js';
+
+// Endpoints usable before a first-login password change
+const PASSWORD_CHANGE_ALLOWED = new Set([
+  '/api/v1/auth/me',
+  '/api/v1/auth/change-password',
+]);
+
+class PasswordChangeRequiredError extends AppError {
+  constructor() {
+    super('Please set a new password before continuing.', 403);
+    this.code = 'PASSWORD_CHANGE_REQUIRED';
+    this.errors = { code: 'PASSWORD_CHANGE_REQUIRED' };
+  }
+}
 
 export async function authenticate(req, res, next) {
   try {
@@ -41,7 +55,13 @@ export async function authenticate(req, res, next) {
       roleId: decoded.roleId || null,
       permissions: decoded.permissions || [],
       sessionId: decoded.sessionId || null,
+      mustChangePassword: Boolean(decoded.mustChangePassword),
     };
+
+    // An account still on its generated password may only set a new one
+    if (req.user.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.has(req.baseUrl + req.path)) {
+      throw new PasswordChangeRequiredError();
+    }
 
     next();
   } catch (err) {

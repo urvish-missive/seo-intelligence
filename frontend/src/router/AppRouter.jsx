@@ -2,9 +2,10 @@
 // Complete application router with authenticated layouts and guards.
 
 import React, { Suspense, lazy } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { selectIsAuthenticated } from '../features/auth/authSlice.js';
+import { selectIsAuthenticated, selectCurrentUser, selectAllowedPages } from '../features/auth/authSlice.js';
+import { canOpenPage, pageKeyForPath, firstAllowedHref } from '../features/auth/pageAccess.js';
 import LoadingScreen from '../components/common/LoadingScreen.jsx';
 import AppLayout from '../components/layout/AppLayout.jsx';
 
@@ -12,6 +13,7 @@ import AppLayout from '../components/layout/AppLayout.jsx';
 const LoginPage = lazy(() => import('../pages/auth/LoginPage.jsx'));
 const RegisterPage = lazy(() => import('../pages/auth/RegisterPage.jsx'));
 const AcceptInvitationPage = lazy(() => import('../pages/auth/AcceptInvitationPage.jsx'));
+const SetPasswordPage = lazy(() => import('../pages/auth/SetPasswordPage.jsx'));
 const DashboardPage = lazy(() => import('../pages/dashboard/DashboardPage.jsx'));
 const ClientsPage = lazy(() => import('../pages/clients/ClientsPage.jsx'));
 const ClientDetailPage = lazy(() => import('../pages/clients/ClientDetailPage.jsx'));
@@ -28,9 +30,37 @@ const ContentTrackerPage = lazy(() => import('../pages/tracker/ContentTrackerPag
 
 function ProtectedRoute({ children }) {
   const isAuthenticated = useSelector(selectIsAuthenticated);
+  const user = useSelector(selectCurrentUser);
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
+  // Accounts created with a temporary password must choose their own first
+  if (user?.mustChangePassword) {
+    return <Navigate to="/set-password" replace />;
+  }
+  return children;
+}
+
+// Pages an admin hasn't allowed this member go to the first page they can open
+function PageAccessGuard({ children }) {
+  const { pathname } = useLocation();
+  const allowedPages = useSelector(selectAllowedPages);
+  if (canOpenPage(allowedPages, pageKeyForPath(pathname))) return children;
+  const fallback = firstAllowedHref(allowedPages);
+  if (fallback && fallback !== pathname) return <Navigate to={fallback} replace />;
+  return (
+    <div className="max-w-md mx-auto mt-24 text-center text-sm text-surface-500">
+      You don't have access to any pages in this workspace yet. Ask an administrator to give you access.
+    </div>
+  );
+}
+
+// First sign-in screen: only for signed-in accounts still on a temporary password
+function FirstLoginRoute({ children }) {
+  const isAuthenticated = useSelector(selectIsAuthenticated);
+  const user = useSelector(selectCurrentUser);
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!user?.mustChangePassword) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -42,13 +72,23 @@ export default function AppRouter() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/accept-invitation" element={<AcceptInvitationPage />} />
+        <Route
+          path="/set-password"
+          element={
+            <FirstLoginRoute>
+              <SetPasswordPage />
+            </FirstLoginRoute>
+          }
+        />
 
         {/* Protected Agency Application Routes */}
         <Route
           path="/"
           element={
             <ProtectedRoute>
-              <AppLayout />
+              <PageAccessGuard>
+                <AppLayout />
+              </PageAccessGuard>
             </ProtectedRoute>
           }
         >

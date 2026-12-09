@@ -55,6 +55,40 @@ export const membersApi = baseApi.injectEndpoints({
       invalidatesTags: ['Members'],
     }),
 
+    // Create accounts with generated passwords (optionally emailing sign-in details)
+    createAccounts: builder.mutation({
+      query: ({ workspaceId, ...body }) => ({
+        url: `/workspaces/${workspaceId}/members/accounts`,
+        method: 'POST',
+        body,
+      }),
+      invalidatesTags: ['Members', 'WorkspaceStats'],
+    }),
+
+    // New temporary password, emailed with the sign-in details
+    sendCredentials: builder.mutation({
+      query: ({ workspaceId, memberId }) => ({
+        url: `/workspaces/${workspaceId}/members/${memberId}/send-credentials`,
+        method: 'POST',
+      }),
+      invalidatesTags: ['Members'],
+    }),
+
+    // A member's client assignments and page access
+    getMemberAccess: builder.query({
+      query: ({ workspaceId, memberId }) => `/workspaces/${workspaceId}/members/${memberId}/access`,
+      providesTags: (r, e, { memberId }) => [{ type: 'Members', id: `access-${memberId}` }],
+    }),
+
+    updateMemberAccess: builder.mutation({
+      query: ({ workspaceId, memberId, ...body }) => ({
+        url: `/workspaces/${workspaceId}/members/${memberId}/access`,
+        method: 'PUT',
+        body,
+      }),
+      invalidatesTags: (r, e, { memberId }) => ['Members', { type: 'Members', id: `access-${memberId}` }, { type: 'Clients', id: 'LIST' }],
+    }),
+
     removeMember: builder.mutation({
       query: ({ workspaceId, memberId }) => ({
         url: `/workspaces/${workspaceId}/members/${memberId}`,
@@ -74,4 +108,8 @@ export const {
   useAcceptInvitationMutation,
   useUpdateMemberMutation,
   useRemoveMemberMutation,
+  useCreateAccountsMutation,
+  useSendCredentialsMutation,
+  useGetMemberAccessQuery,
+  useUpdateMemberAccessMutation,
 } = membersApi;

@@ -10,6 +10,7 @@ import { startAnalysisWorker, stopAnalysisWorker } from './modules/seo-analysis/
 import { startReportWorker, stopReportWorker } from './modules/reports/workers/report.worker.js';
 import { syncSchedulerService } from './services/sync/syncScheduler.service.js';
 import logger from './utils/logger.js';
+import { applySchemaUpgrades } from './config/schemaUpgrades.js';
 
 const app = createApp();
 
@@ -119,6 +120,9 @@ function start() {
   // Database, then background job processing (jobs are stored in MySQL)
   (async () => {
     if (!(await connectDatabase(() => shuttingDown))) return;
+    await applySchemaUpgrades().catch((err) =>
+      logger.error(`Database: automatic schema upgrade failed: ${err.message}`)
+    );
     startSyncWorker();
     startAnalysisWorker();
     startReportWorker();

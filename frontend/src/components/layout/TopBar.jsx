@@ -125,7 +125,7 @@ export default function TopBar({ onToggleMobileMenu, isMobileMenuOpen }) {
   };
 
   return (
-    <header className="h-16 bg-white border-b border-surface-200 flex items-center justify-between px-3 sm:px-6 z-20 flex-shrink-0">
+    <header className="relative h-16 bg-white border-b border-surface-200 flex items-center justify-between px-3 sm:px-6 z-[35] flex-shrink-0">
       {/* Left: Mobile Menu Toggle & Active Workspace Selector */}
       <div className="flex items-center gap-1 sm:gap-2">
         <button

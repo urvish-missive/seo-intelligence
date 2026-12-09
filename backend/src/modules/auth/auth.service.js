@@ -1,6 +1,7 @@
 // backend/src/modules/auth/auth.service.js
 // Authentication service — registration, login, refresh rotation, sessions, password reset.
 
+import { parseAllowedPages } from '../members/pageAccess.js';
 import { v4 as uuidv4 } from 'uuid';
 import prisma from '../../config/database.js';
 import {
@@ -55,6 +56,7 @@ export class AuthService {
           email: user.email,
           avatar: user.avatar,
           status: user.status,
+          mustChangePassword: Boolean(user.mustChangePassword),
         },
         workspace: null,
         role: null,
@@ -89,6 +91,7 @@ export class AuthService {
         email: user.email,
         avatar: user.avatar,
         status: user.status,
+        mustChangePassword: Boolean(user.mustChangePassword),
       },
       workspace: {
         id: activeMembership.workspace.id,
@@ -101,6 +104,8 @@ export class AuthService {
         slug: activeMembership.role.slug,
       },
       permissions,
+      // Pages this member may open; null = all their role allows
+      allowedPages: parseAllowedPages(activeMembership.allowedPages),
       workspaces,
     };
   }
@@ -304,6 +309,7 @@ export class AuthService {
       roleId: context.role?.id || null,
       permissions: context.permissions,
       sessionId,
+      ...(context.user.mustChangePassword ? { mustChangePassword: true } : {}),
     });
 
     return {
@@ -314,6 +320,7 @@ export class AuthService {
       role: context.role,
       permissions: context.permissions,
       workspaces: context.workspaces,
+      allowedPages: context.allowedPages ?? null,
     };
   }
 
@@ -392,6 +399,7 @@ export class AuthService {
       roleId: context.role?.id || null,
       permissions: context.permissions,
       sessionId: storedToken.sessionId,
+      ...(context.user.mustChangePassword ? { mustChangePassword: true } : {}),
     });
 
     return {
@@ -402,6 +410,7 @@ export class AuthService {
       role: context.role,
       permissions: context.permissions,
       workspaces: context.workspaces,
+      allowedPages: context.allowedPages ?? null,
     };
   }
 
@@ -442,7 +451,12 @@ export class AuthService {
     await prisma.$transaction([
       prisma.user.update({
         where: { id: userId },
-        data: { passwordHash },
+        data: { passwordHash, mustChangePassword: false },
+      }),
+      // A member created with a generated password joins when they set their own
+      prisma.membership.updateMany({
+        where: { userId, joinedAt: null },
+        data: { joinedAt: new Date() },
       }),
       // Invalidate all existing sessions
       prisma.refreshToken.updateMany({
@@ -523,7 +537,7 @@ export class AuthService {
     await prisma.$transaction([
       prisma.user.update({
         where: { id: validLog.userId },
-        data: { passwordHash },
+        data: { passwordHash, mustChangePassword: false },
       }),
       prisma.refreshToken.updateMany({
         where: { userId: validLog.userId, revokedAt: null },

@@ -23,6 +23,7 @@ export async function register(req, res, next) {
         role: result.role,
         permissions: result.permissions,
         workspaces: result.workspaces,
+        allowedPages: result.allowedPages ?? null,
       },
       'User registered successfully'
     );
@@ -49,6 +50,7 @@ export async function login(req, res, next) {
         role: result.role,
         permissions: result.permissions,
         workspaces: result.workspaces,
+        allowedPages: result.allowedPages ?? null,
       },
       'Logged in successfully'
     );
@@ -76,6 +78,7 @@ export async function refresh(req, res, next) {
         role: result.role,
         permissions: result.permissions,
         workspaces: result.workspaces,
+        allowedPages: result.allowedPages ?? null,
       },
       'Token refreshed successfully'
     );
@@ -124,9 +127,18 @@ export async function changePassword(req, res, next) {
 
     res.cookie('refresh_token', result.refreshToken, getRefreshTokenCookieOptions());
 
+    // Full session, like login, so the app can leave the first-login screen
     return successResponse(
       res,
-      { accessToken: result.accessToken },
+      {
+        accessToken: result.accessToken,
+        user: result.user,
+        workspace: result.workspace,
+        role: result.role,
+        permissions: result.permissions,
+        workspaces: result.workspaces,
+        allowedPages: result.allowedPages ?? null,
+      },
       'Password changed successfully'
     );
   } catch (err) {

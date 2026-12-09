@@ -2,7 +2,7 @@
 // RTK Query base API definition with automatic token refresh and tag invalidation.
 
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
-import { setCredentials, clearCredentials } from '../auth/authSlice.js';
+import { setCredentials, clearCredentials, markPasswordChangeRequired } from '../auth/authSlice.js';
 
 export function resolveApiBaseUrl(rawUrl, hostname = typeof window !== 'undefined' ? window.location.hostname : '') {
   const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
@@ -82,6 +82,11 @@ const baseQueryWithReauth = async (args, api, extraOptions) => {
     } else {
       api.dispatch(clearCredentials());
     }
+  }
+
+  // Account still on a temporary password: the app routes to the set-password screen
+  if (result.error?.status === 403 && result.error?.data?.errors?.code === 'PASSWORD_CHANGE_REQUIRED') {
+    api.dispatch(markPasswordChangeRequired());
   }
 
   return result;

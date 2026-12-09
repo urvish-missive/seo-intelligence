@@ -1,11 +1,17 @@
 // frontend/src/components/layout/AppLayout.jsx
 import React, { useState } from 'react';
+import { useSelector } from 'react-redux';
+import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
+import { useGetMeQuery } from '../../features/auth/authApi.js';
 import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar.jsx';
 import TopBar from './TopBar.jsx';
 
 export default function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const workspace = useSelector(selectActiveWorkspace);
+  // Refresh role and access on load and when the tab regains focus
+  useGetMeQuery(workspace?.id, { refetchOnMountOrArgChange: true, refetchOnFocus: true });
 
   return (
     <div className="flex h-screen bg-surface-50 overflow-hidden font-sans">

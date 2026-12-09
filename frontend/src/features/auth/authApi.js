@@ -1,6 +1,6 @@
 // frontend/src/features/auth/authApi.js
 import { baseApi } from '../api/baseApi.js';
-import { setCredentials, clearCredentials } from './authSlice.js';
+import { setCredentials, clearCredentials, syncSession } from './authSlice.js';
 
 export const authApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
@@ -70,6 +70,13 @@ export const authApi = baseApi.injectEndpoints({
         params: workspaceId ? { workspaceId } : undefined,
       }),
       providesTags: ['Auth'],
+      // Pick up role / client / page access changes made by an admin
+      async onQueryStarted(arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          if (data?.data?.user) dispatch(syncSession(data.data));
+        } catch {}
+      },
     }),
 
     changePassword: builder.mutation({
@@ -78,6 +85,13 @@ export const authApi = baseApi.injectEndpoints({
         method: 'POST',
         body,
       }),
+      // The response is a fresh session (also clears the first-login flag)
+      async onQueryStarted(arg, { dispatch, queryFulfilled }) {
+        try {
+          const { data } = await queryFulfilled;
+          if (data?.data?.accessToken && data?.data?.user) dispatch(setCredentials(data.data));
+        } catch {}
+      },
     }),
   }),
 });

@@ -99,3 +99,53 @@ export async function removeMember(req, res, next) {
     next(err);
   }
 }
+
+export async function createAccounts(req, res, next) {
+  try {
+    const result = await memberService.createAccounts(
+      req.params.workspaceId,
+      req.user.id,
+      req.user.role,
+      req.body
+    );
+    const msg = `${result.created} account(s) created${result.failed ? `, ${result.failed} failed` : ''}`;
+    return createdResponse(res, result, msg);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function sendCredentials(req, res, next) {
+  try {
+    const result = await memberService.sendCredentials(
+      req.params.workspaceId,
+      req.params.memberId,
+      req.user.id,
+      req.user.role
+    );
+    const msg = result.emailDelivery?.sent
+      ? `Credentials emailed to ${result.email}`
+      : 'New password created (email not sent — share it manually)';
+    return successResponse(res, result, msg);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getMemberAccess(req, res, next) {
+  try {
+    const result = await memberService.getMemberAccess(req.params.workspaceId, req.params.memberId, req.user.id, req.user.role);
+    return successResponse(res, result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateMemberAccess(req, res, next) {
+  try {
+    const result = await memberService.updateMemberAccess(req.params.workspaceId, req.params.memberId, req.user.id, req.user.role, req.body);
+    return successResponse(res, result, 'Access updated');
+  } catch (err) {
+    next(err);
+  }
+}

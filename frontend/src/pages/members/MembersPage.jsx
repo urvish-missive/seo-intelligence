@@ -18,7 +18,10 @@ import {
   useRevokeInvitationMutation,
   useUpdateMemberMutation,
   useRemoveMemberMutation,
+  useSendCredentialsMutation,
 } from '../../features/members/membersApi.js';
+import CreateAccountsModal from '../../features/members/components/CreateAccountsModal.jsx';
+import MemberAccessModal from '../../features/members/components/MemberAccessModal.jsx';
 import { useGetRolesQuery } from '../../features/roles/rolesApi.js';
 import { useGetEmailConfigQuery } from '../../features/integrations/emailApi.js';
 import EmailSmtpModal from '../../features/integrations/components/EmailSmtpModal.jsx';
@@ -39,6 +42,10 @@ import {
   AlertTriangle,
   Settings,
   X,
+  UserPlus,
+  KeyRound,
+  Clock,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
@@ -61,6 +68,10 @@ export default function MembersPage() {
 
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [isEmailModalOpen, setIsEmailModalOpen] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [accessMember, setAccessMember] = useState(null);
+  const canManageAccess = permissions.includes('members.update') && permissions.includes('clients.assign');
+  const [sendingCredentialsFor, setSendingCredentialsFor] = useState(null);
   const [inviteOutcome, setInviteOutcome] = useState(null); // { email, invitationLink, emailDelivery }
   const [inviteError, setInviteError] = useState('');
   const [notice, setNotice] = useState(null); // { tone: 'good'|'warn'|'bad', text, link? }
@@ -88,6 +99,7 @@ export default function MembersPage() {
   const [revokeInvitation] = useRevokeInvitationMutation();
   const [updateMember] = useUpdateMemberMutation();
   const [removeMember] = useRemoveMemberMutation();
+  const [sendCredentials] = useSendCredentialsMutation();
 
   const {
     register,
@@ -150,6 +162,39 @@ export default function MembersPage() {
     }
   };
 
+  // Email a fresh temporary password and the sign-in link to a member
+  const handleSendCredentials = async (m) => {
+    const replacing = !m.awaitingFirstLogin;
+    const ok = await confirm({
+      title: `Send sign-in details to ${m.name}?`,
+      message: replacing
+        ? `This creates a new temporary password for ${m.email} and emails it. Their current password stops working and they must choose a new one at next sign-in.`
+        : `This emails ${m.email} a new temporary password and the sign-in link. Any earlier temporary password stops working.`,
+      confirmText: 'Send credentials',
+      tone: replacing ? 'danger' : undefined,
+    });
+    if (!ok) return;
+    setSendingCredentialsFor(m.id);
+    try {
+      const res = await sendCredentials({ workspaceId: workspace.id, memberId: m.id }).unwrap();
+      const d = res.data || {};
+      if (d.emailDelivery?.sent) {
+        setNotice({ tone: 'good', text: `Sign-in details emailed to ${d.email}.` });
+      } else {
+        setNotice({
+          tone: 'warn',
+          text: `New temporary password created for ${d.email}, but the email was not sent${d.emailDelivery?.reason ? `: ${d.emailDelivery.reason}` : '.'} Share these details yourself:`,
+          link: `Email: ${d.email}  Temporary password: ${d.temporaryPassword}`,
+          copyLabel: 'Copy details',
+        });
+      }
+    } catch (err) {
+      setNotice({ tone: 'bad', text: err?.data?.message || 'Could not send sign-in details.' });
+    } finally {
+      setSendingCredentialsFor(null);
+    }
+  };
+
   const handleRemove = async (memberId, memberName) => {
     if (await confirm({ title: `Remove ${memberName}?`, message: 'They will lose access to this workspace immediately.', confirmText: 'Remove', tone: 'danger' })) {
       await removeMember({ workspaceId: workspace.id, memberId });
@@ -167,7 +212,7 @@ export default function MembersPage() {
         <div>
           <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Team Members</h1>
           <p className="text-sm text-surface-500 mt-1">
-            Manage agency specialists, access roles, and email onboarding invitations.
+            Add team accounts with generated passwords, email their sign-in details, and set what each role can access.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -185,10 +230,16 @@ export default function MembersPage() {
                 setInviteError('');
                 reset();
               }}
-              className="btn-primary"
+              className="btn-secondary"
             >
               <Plus className="w-4 h-4" />
-              <span>Invite Member</span>
+              <span>Invite by Link</span>
+            </button>
+          )}
+          {permissions.includes('members.invite') && (
+            <button onClick={() => setIsCreateOpen(true)} className="btn-primary">
+              <UserPlus className="w-4 h-4" />
+              <span>Add Accounts</span>
             </button>
           )}
         </div>
@@ -259,7 +310,7 @@ export default function MembersPage() {
                   className="btn-secondary btn-sm whitespace-nowrap"
                 >
                   <Copy className="w-3.5 h-3.5" />
-                  <span>Copy Link</span>
+                  <span>{notice.copyLabel || 'Copy Link'}</span>
                 </button>
               </div>
             )}
@@ -285,6 +336,7 @@ export default function MembersPage() {
                 <th>Member</th>
                 <th>Email</th>
                 <th>Role</th>
+                <th>Access</th>
                 <th>Status</th>
                 <th>Joined</th>
                 <th className="text-right">Action</th>
@@ -331,13 +383,50 @@ export default function MembersPage() {
                         </span>
                       )}
                     </td>
+                    <td className="text-xs text-surface-600 whitespace-nowrap">
+                      {m.isOwner ? (
+                        <span className="text-surface-400">Full access</span>
+                      ) : (
+                        <>
+                          <div>{m.seesAllClients ? 'All clients' : `${m.assignedClients} client${m.assignedClients === 1 ? '' : 's'}`}</div>
+                          <div className="text-2xs text-surface-400">{Array.isArray(m.allowedPages) ? `${m.allowedPages.length} pages` : 'All pages'}</div>
+                        </>
+                      )}
+                    </td>
                     <td>
-                      <StatusBadge status={m.membershipStatus} />
+                      {m.awaitingFirstLogin ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-2xs font-semibold" title="Has not signed in and set their own password yet">
+                          <Clock className="w-3 h-3" /> Awaiting first sign-in
+                        </span>
+                      ) : (
+                        <StatusBadge status={m.membershipStatus} />
+                      )}
                     </td>
                     <td className="text-xs text-surface-400">
                       {m.joinedAt ? new Date(m.joinedAt).toLocaleDateString() : 'Pending'}
                     </td>
-                    <td className="text-right">
+                    <td className="text-right whitespace-nowrap">
+                      {canManageAccess && !m.isOwner && !isSelf && (
+                        <button
+                          onClick={() => setAccessMember(m)}
+                          title="Choose clients and pages for this member"
+                          className="btn-ghost btn-sm text-surface-600"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                          <span>Access</span>
+                        </button>
+                      )}
+                      {permissions.includes('members.invite') && !m.isOwner && !isSelf && (
+                        <button
+                          onClick={() => handleSendCredentials(m)}
+                          disabled={sendingCredentialsFor === m.id}
+                          title={m.awaitingFirstLogin ? 'Email sign-in details (new temporary password)' : 'Reset password and email new sign-in details'}
+                          className={`btn-ghost btn-sm ${m.awaitingFirstLogin ? 'text-brand-600' : 'text-surface-500'}`}
+                        >
+                          {m.awaitingFirstLogin ? <Send className="w-3.5 h-3.5" /> : <KeyRound className="w-3.5 h-3.5" />}
+                          <span>{sendingCredentialsFor === m.id ? 'Sending…' : m.awaitingFirstLogin ? 'Send credentials' : 'Reset & send'}</span>
+                        </button>
+                      )}
                       {permissions.includes('members.remove') && !m.isOwner && !isSelf && (
                         <button
                           onClick={() => handleRemove(m.id, m.name)}
@@ -525,6 +614,21 @@ export default function MembersPage() {
           </form>
         )}
       </Modal>
+
+      <MemberAccessModal
+        member={accessMember}
+        workspaceId={workspace?.id}
+        onClose={() => setAccessMember(null)}
+        onSaved={(text) => setNotice({ tone: 'good', text })}
+      />
+
+      <CreateAccountsModal
+        isOpen={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        workspaceId={workspace?.id}
+        roles={roles}
+        emailConfigured={Boolean(emailConfig?.configured)}
+      />
 
       <EmailSmtpModal
         isOpen={isEmailModalOpen}

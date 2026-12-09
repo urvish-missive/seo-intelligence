@@ -448,5 +448,101 @@ export class EmailService {
   }
 }
 
+/**
+ * Sign-in details email for an account an admin created: address, temporary
+ * password and the login link. The password must be changed at first login.
+ */
+EmailService.prototype.sendCredentialsEmail = async function sendCredentialsEmail({
+  workspaceId,
+  workspaceName,
+  senderName,
+  senderEmail,
+  recipientName,
+  recipientEmail,
+  roleName,
+  loginUrl,
+  temporaryPassword,
+}) {
+  const cfg = await this.resolveActiveConfig(workspaceId);
+  if (!cfg) {
+    return {
+      sent: false,
+      configured: false,
+      reason: 'SMTP email is not configured. Share the sign-in details manually or configure Email Integration.',
+    };
+  }
+
+  const subject = `Your Missive SEO Intelligence account for ${workspaceName}`;
+  const text = [
+    `Hello ${recipientName || ''},`.trim(),
+    ``,
+    `${senderName} created an account for you in the "${workspaceName}" workspace on Missive SEO Intelligence, with the "${roleName}" role.`,
+    ``,
+    `Sign in here: ${loginUrl}`,
+    `Email: ${recipientEmail}`,
+    `Temporary password: ${temporaryPassword}`,
+    ``,
+    `You will be asked to choose your own password the first time you sign in.`,
+    `If you were not expecting this, you can ignore this email.`,
+  ].join('\n');
+
+  const row = (label, value, mono = false) => `
+    <tr>
+      <td style="padding: 8px 0; font-size: 13px; color: #64748b; width: 150px;">${label}</td>
+      <td style="padding: 8px 0; font-size: 14px; color: #0f172a; ${mono ? "font-family: monospace; font-size: 15px; letter-spacing: 0.04em; background: #f1f5f9; padding: 8px 12px; border-radius: 6px;" : ''}">${escapeHtml(value)}</td>
+    </tr>`;
+
+  const html = `
+    <div style="background-color: #f8fafc; padding: 32px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+      <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
+        <div style="background: #1d4ed8; padding: 20px 28px; color: #ffffff;">
+          <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85;">Missive SEO Intelligence</div>
+          <h1 style="margin: 6px 0 0; font-size: 20px; font-weight: 700;">Your account is ready</h1>
+        </div>
+        <div style="padding: 28px; color: #1e293b;">
+          <p style="margin: 0 0 16px; font-size: 15px; line-height: 1.6;">
+            Hello ${escapeHtml(recipientName || '')},<br/>
+            <strong>${escapeHtml(senderName)}</strong>${senderEmail ? ` (${escapeHtml(senderEmail)})` : ''} created an account for you in
+            <strong>${escapeHtml(workspaceName)}</strong> with the <strong>${escapeHtml(roleName)}</strong> role.
+          </p>
+          <table style="border-collapse: collapse; margin: 8px 0 20px;">
+            ${row('Email', recipientEmail)}
+            ${row('Temporary password', temporaryPassword, true)}
+          </table>
+          <div style="margin: 8px 0 24px;">
+            <a href="${escapeHtml(loginUrl)}"
+               style="display: inline-block; background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 24px; border-radius: 8px;">
+              Sign in
+            </a>
+          </div>
+          <p style="margin: 0; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 16px;">
+            You'll choose your own password the first time you sign in. If you weren't expecting this email, you can ignore it.
+          </p>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const transporter = createTransporter(cfg);
+  try {
+    const info = await transporter.sendMail({
+      from: formatFromHeader(cfg.fromName, cfg.fromEmail),
+      to: recipientEmail,
+      replyTo: senderEmail || cfg.fromEmail,
+      subject,
+      text,
+      html,
+    });
+    logger.info(`Credentials email sent to ${recipientEmail} via ${cfg.source} SMTP (${info.messageId})`);
+    return { sent: true, configured: true, source: cfg.source, recipient: recipientEmail, messageId: info.messageId };
+  } catch (err) {
+    const reason = formatSmtpError(err);
+    logger.warn(`Failed to send credentials email to ${recipientEmail}: ${reason}`);
+    return { sent: false, configured: true, source: cfg.source, reason };
+  } finally {
+    transporter.close();
+  }
+};
+
 export const emailService = new EmailService();
 export default emailService;

@@ -1,6 +1,7 @@
 // backend/src/modules/workspaces/workspace.service.js
 // Workspace service — creation, listing, updating, statistics, switching.
 
+import { parseAllowedPages } from '../members/pageAccess.js';
 import prisma from '../../config/database.js';
 import { NotFoundError, ForbiddenError, ConflictError } from '../../middleware/errorHandler.js';
 import { signAccessToken } from '../auth/auth.utils.js';
@@ -289,6 +290,7 @@ export class WorkspaceService {
         slug: membership.role.slug,
       },
       permissions,
+      allowedPages: parseAllowedPages(membership.allowedPages),
     };
   }
 }

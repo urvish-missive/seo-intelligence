@@ -18,11 +18,13 @@ import {
   X,
 } from 'lucide-react';
 import { useSelector } from 'react-redux';
-import { selectCurrentRole } from '../../features/auth/authSlice.js';
+import { selectCurrentRole, selectAllowedPages } from '../../features/auth/authSlice.js';
+import { canOpenPage, pageKeyForPath } from '../../features/auth/pageAccess.js';
 
 export default function Sidebar({ isOpen = false, onClose }) {
   const currentRole = useSelector(selectCurrentRole);
   const isSuperOrAdmin = ['super_admin', 'admin'].includes(currentRole?.slug);
+  const allowedPages = useSelector(selectAllowedPages);
 
   const mainNavigation = [
     { name: 'Overview', href: '/', icon: LayoutDashboard },
@@ -38,7 +40,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
     ...(isSuperOrAdmin ? [
       { name: 'Roles & RBAC', href: '/settings/roles', icon: ShieldCheck },
     ] : []),
-  ];
+  ].filter((item) => canOpenPage(allowedPages, pageKeyForPath(item.href)));
 
   const comingPhasesNav = [
     { name: 'SEO Performance', icon: BarChart3, badge: 'Phase 6' },

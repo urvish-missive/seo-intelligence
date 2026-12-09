@@ -6,6 +6,7 @@ import {
   generateRandomToken,
   hashToken,
   hashPassword,
+  generateTemporaryPassword,
 } from '../auth/auth.utils.js';
 import {
   NotFoundError,
@@ -14,6 +15,11 @@ import {
   AppError,
 } from '../../middleware/errorHandler.js';
 import { emailService } from '../email/email.service.js';
+import { APP_PAGES, parseAllowedPages, serializeAllowedPages } from './pageAccess.js';
+
+const isSuperAdmin = (roleSlug) => roleSlug === 'super_admin' || roleSlug === 'SUPER_ADMIN';
+// These roles see every client in the workspace, so client assignment doesn't limit them
+const SEES_ALL_CLIENTS = ['super_admin', 'admin', 'SUPER_ADMIN', 'ADMIN'];
 
 export class MemberService {
   /**
@@ -66,6 +72,7 @@ export class MemberService {
             avatar: true,
             status: true,
             lastLoginAt: true,
+            mustChangePassword: true,
           },
         },
         role: {
@@ -80,6 +87,13 @@ export class MemberService {
       orderBy: { createdAt: 'asc' },
     });
 
+    const assignments = await prisma.clientMember.groupBy({
+      by: ['userId'],
+      where: { client: { workspaceId }, userId: { in: members.map((m) => m.userId) } },
+      _count: { _all: true },
+    });
+    const assignedByUser = new Map(assignments.map((a) => [a.userId, a._count._all]));
+
     return members.map(m => ({
       id: m.id,
       userId: m.user.id,
@@ -90,6 +104,12 @@ export class MemberService {
       membershipStatus: m.status,
       role: m.role,
       isOwner: workspace.ownerId === m.user.id,
+      // Still on a generated password: has not signed in and set their own yet
+      awaitingFirstLogin: Boolean(m.user.mustChangePassword),
+      allowedPages: parseAllowedPages(m.allowedPages),
+      seesAllClients: SEES_ALL_CLIENTS.includes(m.role.slug),
+      assignedClients: assignedByUser.get(m.user.id) || 0,
+      lastLoginAt: m.user.lastLoginAt,
       joinedAt: m.joinedAt,
       invitedAt: m.invitedAt,
     }));
@@ -438,6 +458,270 @@ export class MemberService {
     });
 
     return updated;
+  }
+
+  /**
+   * Find a role usable in this workspace and block Super Admin unless the actor is one.
+   */
+  async _resolveAssignableRole(workspaceId, roleId, currentUserRole) {
+    const role = await prisma.role.findFirst({
+      where: { id: roleId, OR: [{ workspaceId }, { workspaceId: null }] },
+    });
+    if (!role) throw new NotFoundError('Role');
+    if (role.slug === 'super_admin' && !isSuperAdmin(currentUserRole)) {
+      throw new ForbiddenError('Only a Super Admin can give someone the Super Admin role');
+    }
+    return role;
+  }
+
+  /**
+   * Email a member their sign-in address and temporary password.
+   */
+  async _deliverCredentialsEmail({ workspaceId, user, roleName, temporaryPassword, actorUserId }) {
+    const [workspace, sender] = await Promise.all([
+      prisma.workspace.findUnique({ where: { id: workspaceId }, select: { name: true } }),
+      prisma.user.findUnique({ where: { id: actorUserId }, select: { name: true, email: true } }),
+    ]);
+    const baseUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+    return emailService.sendCredentialsEmail({
+      workspaceId,
+      workspaceName: workspace?.name || 'Workspace',
+      senderName: sender?.name || 'An administrator',
+      senderEmail: sender?.email || undefined,
+      recipientName: user.name,
+      recipientEmail: user.email,
+      roleName,
+      loginUrl: `${baseUrl}/login`,
+      temporaryPassword,
+    });
+  }
+
+  /**
+   * Create one or more accounts directly, each with a generated temporary password.
+   * The user must set their own password at first login.
+   * Each row succeeds or fails on its own; the results say which.
+   * The temporary password is returned once, so the admin can share it if email fails.
+   */
+  async createAccounts(workspaceId, actorUserId, currentUserRole, { accounts, sendCredentials, clientIds, allowedPages }) {
+    const results = [];
+    const validClientIds = clientIds?.length
+      ? (await prisma.client.findMany({ where: { workspaceId, id: { in: clientIds } }, select: { id: true } })).map((c) => c.id)
+      : [];
+    const pagesValue = serializeAllowedPages(allowedPages);
+
+    for (const { name, email, roleId } of accounts) {
+      try {
+        const role = await this._resolveAssignableRole(workspaceId, roleId, currentUserRole);
+
+        const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+        if (existing) {
+          const member = await prisma.membership.findUnique({
+            where: { workspaceId_userId: { workspaceId, userId: existing.id } },
+            select: { id: true },
+          });
+          throw new ConflictError(
+            member
+              ? 'Already a member of this workspace'
+              : 'This email already has an account. Use "Invite by link" to add them to this workspace.'
+          );
+        }
+
+        const temporaryPassword = generateTemporaryPassword();
+        const passwordHash = await hashPassword(temporaryPassword);
+
+        const { user, membership } = await prisma.$transaction(async (tx) => {
+          const user = await tx.user.create({
+            data: { name, email, passwordHash, status: 'ACTIVE', mustChangePassword: true },
+          });
+          const membership = await tx.membership.create({
+            data: { workspaceId, userId: user.id, roleId: role.id, status: 'ACTIVE', invitedBy: actorUserId, allowedPages: pagesValue },
+          });
+          if (validClientIds.length) {
+            await tx.clientMember.createMany({
+              data: validClientIds.map((clientId) => ({ clientId, userId: user.id, assignedById: actorUserId })),
+              skipDuplicates: true,
+            });
+          }
+          await tx.auditLog.create({
+            data: {
+              workspaceId,
+              userId: actorUserId,
+              action: 'member.account_created',
+              entityType: 'Membership',
+              entityId: membership.id,
+              metadata: { email, roleName: role.name },
+            },
+          });
+          return { user, membership };
+        });
+
+        const emailDelivery = sendCredentials
+          ? await this._deliverCredentialsEmail({ workspaceId, user, roleName: role.name, temporaryPassword, actorUserId })
+          : { sent: false, skipped: true };
+
+        results.push({
+          email,
+          name,
+          ok: true,
+          memberId: membership.id,
+          role: { id: role.id, name: role.name, slug: role.slug },
+          temporaryPassword,
+          emailDelivery,
+        });
+      } catch (err) {
+        if (!err.isOperational) throw err;
+        results.push({ email, name, ok: false, error: err.message });
+      }
+    }
+
+    return {
+      created: results.filter((r) => r.ok).length,
+      failed: results.filter((r) => !r.ok).length,
+      results,
+    };
+  }
+
+  /**
+   * Issue a fresh temporary password for a member and email it with their sign-in details.
+   * Signs them out everywhere and asks for a new password at next login.
+   */
+  async sendCredentials(workspaceId, memberId, actorUserId, currentUserRole) {
+    const membership = await prisma.membership.findFirst({
+      where: { id: memberId, workspaceId },
+      include: { workspace: { select: { ownerId: true } }, user: true, role: true },
+    });
+    if (!membership) throw new NotFoundError('Member');
+    if (membership.userId === actorUserId) {
+      throw new ForbiddenError('You cannot reset your own password here. Use Change password instead.');
+    }
+    if (membership.workspace.ownerId === membership.userId) {
+      throw new ForbiddenError("The workspace owner's password cannot be reset by others");
+    }
+    if (membership.role.slug === 'super_admin' && !isSuperAdmin(currentUserRole)) {
+      throw new ForbiddenError("Only a Super Admin can reset a Super Admin's password");
+    }
+
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await hashPassword(temporaryPassword);
+
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: membership.userId },
+        data: { passwordHash, mustChangePassword: true },
+      }),
+      prisma.refreshToken.updateMany({
+        where: { userId: membership.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      }),
+      prisma.auditLog.create({
+        data: {
+          workspaceId,
+          userId: actorUserId,
+          action: 'member.credentials_sent',
+          entityType: 'Membership',
+          entityId: membership.id,
+          metadata: { email: membership.user.email },
+        },
+      }),
+    ]);
+
+    const emailDelivery = await this._deliverCredentialsEmail({
+      workspaceId,
+      user: membership.user,
+      roleName: membership.role.name,
+      temporaryPassword,
+      actorUserId,
+    });
+
+    return { email: membership.user.email, temporaryPassword, emailDelivery };
+  }
+
+  /**
+   * Load a member and check the actor may change their access.
+   */
+  async _loadMemberForAccess(workspaceId, memberId, actorUserId, currentUserRole) {
+    const membership = await prisma.membership.findFirst({
+      where: { id: memberId, workspaceId },
+      include: {
+        workspace: { select: { ownerId: true } },
+        user: { select: { id: true, name: true, email: true } },
+        role: { select: { id: true, name: true, slug: true } },
+      },
+    });
+    if (!membership) throw new NotFoundError('Member');
+    return membership;
+  }
+
+  _assertCanEditAccess(membership, actorUserId, currentUserRole) {
+    if (membership.userId === actorUserId) throw new ForbiddenError('You cannot change your own access');
+    if (membership.workspace.ownerId === membership.userId) throw new ForbiddenError("The workspace owner's access cannot be limited");
+    if (isSuperAdmin(membership.role.slug) && !isSuperAdmin(currentUserRole)) {
+      throw new ForbiddenError("Only a Super Admin can change a Super Admin's access");
+    }
+  }
+
+  /**
+   * A member's client assignments and page access, with every client in the workspace to choose from.
+   */
+  async getMemberAccess(workspaceId, memberId, actorUserId, currentUserRole) {
+    const membership = await this._loadMemberForAccess(workspaceId, memberId, actorUserId, currentUserRole);
+    const [clients, assigned] = await Promise.all([
+      prisma.client.findMany({
+        where: { workspaceId, archivedAt: null },
+        select: { id: true, name: true, _count: { select: { websites: true } } },
+        orderBy: { name: 'asc' },
+      }),
+      prisma.clientMember.findMany({
+        where: { userId: membership.userId, client: { workspaceId } },
+        select: { clientId: true },
+      }),
+    ]);
+    const assignedIds = new Set(assigned.map((a) => a.clientId));
+    const isOwner = membership.workspace.ownerId === membership.userId;
+    return {
+      member: { id: membership.id, userId: membership.userId, name: membership.user.name, email: membership.user.email, role: membership.role, isOwner },
+      seesAllClients: SEES_ALL_CLIENTS.includes(membership.role.slug),
+      editable: !isOwner && membership.userId !== actorUserId && (!isSuperAdmin(membership.role.slug) || isSuperAdmin(currentUserRole)),
+      clients: clients.map((c) => ({ id: c.id, name: c.name, websites: c._count.websites, assigned: assignedIds.has(c.id) })),
+      pages: APP_PAGES,
+      allowedPages: parseAllowedPages(membership.allowedPages),
+    };
+  }
+
+  /**
+   * Replace a member's client assignments and page access.
+   * clientIds: the full set of clients they should be assigned to.
+   * allowedPages: page keys, or null for every page their role allows.
+   */
+  async updateMemberAccess(workspaceId, memberId, actorUserId, currentUserRole, { clientIds, allowedPages }) {
+    const membership = await this._loadMemberForAccess(workspaceId, memberId, actorUserId, currentUserRole);
+    this._assertCanEditAccess(membership, actorUserId, currentUserRole);
+
+    const wanted = (await prisma.client.findMany({ where: { workspaceId, id: { in: clientIds } }, select: { id: true } })).map((c) => c.id);
+    const pagesValue = serializeAllowedPages(allowedPages);
+
+    await prisma.$transaction([
+      prisma.clientMember.deleteMany({
+        where: { userId: membership.userId, client: { workspaceId }, clientId: { notIn: wanted } },
+      }),
+      prisma.clientMember.createMany({
+        data: wanted.map((clientId) => ({ clientId, userId: membership.userId, assignedById: actorUserId })),
+        skipDuplicates: true,
+      }),
+      prisma.membership.update({ where: { id: membership.id }, data: { allowedPages: pagesValue } }),
+      prisma.auditLog.create({
+        data: {
+          workspaceId,
+          userId: actorUserId,
+          action: 'member.access_updated',
+          entityType: 'Membership',
+          entityId: membership.id,
+          metadata: { email: membership.user.email, clients: wanted.length, pages: parseAllowedPages(pagesValue) ?? 'all' },
+        },
+      }),
+    ]);
+
+    return this.getMemberAccess(workspaceId, memberId, actorUserId, currentUserRole);
   }
 
   /**

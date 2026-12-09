@@ -16,6 +16,7 @@ function loadStoredAuth() {
           role: parsed.role || null,
           permissions: parsed.permissions || [],
           workspaces: parsed.workspaces || [],
+          allowedPages: parsed.allowedPages ?? null,
           isAuthenticated: true,
         };
       }
@@ -49,6 +50,7 @@ const initialState = loadStoredAuth() || {
   role: null,      // { id, name, slug }
   permissions: [], // ['clients.create', 'websites.view', ...]
   workspaces: [],  // list of accessible workspaces
+  allowedPages: null, // page keys this member may open; null = all
   isAuthenticated: false,
 };
 
@@ -57,8 +59,9 @@ const authSlice = createSlice({
   initialState,
   reducers: {
     setCredentials(state, action) {
-      const { user, accessToken, workspace, role, permissions, workspaces } = action.payload;
+      const { user, accessToken, workspace, role, permissions, workspaces, allowedPages = null } = action.payload;
       state.user = user;
+      state.allowedPages = allowedPages;
       state.accessToken = accessToken;
       state.workspace = workspace;
       state.role = role;
@@ -73,6 +76,7 @@ const authSlice = createSlice({
         role,
         permissions,
         workspaces,
+        allowedPages,
       });
     },
     clearCredentials(state) {
@@ -82,6 +86,7 @@ const authSlice = createSlice({
       state.role = null;
       state.permissions = [];
       state.workspaces = [];
+      state.allowedPages = null;
       state.isAuthenticated = false;
 
       removeStoredAuth();
@@ -95,10 +100,45 @@ const authSlice = createSlice({
         role: state.role,
         permissions: state.permissions,
         workspaces: state.workspaces,
+        allowedPages: state.allowedPages,
+      });
+    },
+    // Latest role, permissions and page access from /auth/me (token unchanged)
+    syncSession(state, action) {
+      const { user, role, permissions, workspaces, allowedPages = null } = action.payload || {};
+      if (!state.isAuthenticated || !user) return;
+      state.user = user;
+      if (role) state.role = role;
+      state.permissions = permissions || state.permissions;
+      if (workspaces) state.workspaces = workspaces;
+      state.allowedPages = allowedPages;
+      saveStoredAuth({
+        user: state.user,
+        accessToken: state.accessToken,
+        workspace: state.workspace,
+        role: state.role,
+        permissions: state.permissions,
+        workspaces: state.workspaces,
+        allowedPages: state.allowedPages,
+      });
+    },
+    // Server says this account must set its own password first (403 PASSWORD_CHANGE_REQUIRED)
+    markPasswordChangeRequired(state) {
+      if (!state.user) return;
+      state.user = { ...state.user, mustChangePassword: true };
+      saveStoredAuth({
+        user: state.user,
+        accessToken: state.accessToken,
+        workspace: state.workspace,
+        role: state.role,
+        permissions: state.permissions,
+        workspaces: state.workspaces,
+        allowedPages: state.allowedPages,
       });
     },
     setActiveWorkspace(state, action) {
-      const { workspace, role, permissions, accessToken } = action.payload;
+      const { workspace, role, permissions, accessToken, allowedPages = null } = action.payload;
+      state.allowedPages = allowedPages;
       state.workspace = workspace;
       state.role = role;
       state.permissions = permissions || [];
@@ -111,6 +151,7 @@ const authSlice = createSlice({
         role,
         permissions,
         workspaces: state.workspaces,
+        allowedPages,
       });
     },
   },
@@ -121,6 +162,8 @@ export const {
   clearCredentials,
   updateAccessToken,
   setActiveWorkspace,
+  markPasswordChangeRequired,
+  syncSession,
 } = authSlice.actions;
 
 // Selectors
@@ -130,5 +173,6 @@ export const selectActiveWorkspace = (state) => state.auth.workspace;
 export const selectCurrentRole = (state) => state.auth.role;
 export const selectUserPermissions = (state) => state.auth.permissions;
 export const selectUserWorkspaces = (state) => state.auth.workspaces;
+export const selectAllowedPages = (state) => state.auth.allowedPages;
 
 export default authSlice.reducer;

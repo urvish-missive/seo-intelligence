@@ -7,6 +7,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { useLoginMutation } from '../../features/auth/authApi.js';
 import { selectIsAuthenticated } from '../../features/auth/authSlice.js';
+import { rememberLoginPassword } from '../../features/auth/firstLogin.js';
 import { BarChart2, Eye, EyeOff, AlertCircle } from 'lucide-react';
 
 const loginSchema = z.object({
@@ -36,9 +37,18 @@ export default function LoginPage() {
 
   const onSubmit = async (data) => {
     try {
-      await login(data).unwrap();
+      // Kept in memory only, so a first sign-in with a temporary password
+      // goes straight to "choose your password" without retyping it
+      rememberLoginPassword(data.password);
+      const res = await login(data).unwrap();
+      if (res?.data?.user?.mustChangePassword) {
+        navigate('/set-password', { replace: true });
+        return;
+      }
+      rememberLoginPassword(null);
       navigate('/');
     } catch (err) {
+      rememberLoginPassword(null);
       // Handled via apiError
     }
   };

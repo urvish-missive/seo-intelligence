@@ -37,6 +37,29 @@ export function generateRandomToken(bytes = 40) {
 /**
  * Compute SHA-256 hash of a token for secure database storage
  */
+/**
+ * Temporary password for an admin-created account, e.g. "Kp7m-Wx3r-Hq9t".
+ * Easy to read and type (no 0/O, 1/l/I), always has upper, lower and a digit,
+ * and about 70 bits of randomness. The user must replace it at first login.
+ */
+export function generateTemporaryPassword() {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnpqrstuvwxyz';
+  const digit = '23456789';
+  const all = upper + lower + digit;
+  const pick = (set) => set[crypto.randomInt(set.length)];
+  // Each group: upper, lower, digit, then one more of any kind, shuffled
+  const group = () => {
+    const chars = [pick(upper), pick(lower), pick(digit), pick(all)];
+    for (let i = chars.length - 1; i > 0; i--) {
+      const j = crypto.randomInt(i + 1);
+      [chars[i], chars[j]] = [chars[j], chars[i]];
+    }
+    return chars.join('');
+  };
+  return [group(), group(), group()].join('-');
+}
+
 export function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
