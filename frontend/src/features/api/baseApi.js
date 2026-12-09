@@ -8,7 +8,7 @@ export function resolveApiBaseUrl(rawUrl, hostname = typeof window !== 'undefine
   const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '');
   if (!trimmed) {
     // When hosted on Vercel with no separate backend deployed, target the user's local backend.
-    if (/\.vercel\.app$/i.test(hostname)) return 'http://localhost:3001/api/v1';
+    if (/\.vercel\.app$/i.test(hostname)) return 'https://seoapi.missive.digital/api/v1';
     return '/api/v1';
   }
 

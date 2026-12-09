@@ -102,9 +102,8 @@ export default function IntegrationsPage() {
             key={id}
             type="button"
             onClick={() => setTab(id)}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-              tab === id ? 'border-brand-600 text-brand-700' : 'border-transparent text-surface-500 hover:text-surface-800'
-            }`}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${tab === id ? 'border-brand-600 text-brand-700' : 'border-transparent text-surface-500 hover:text-surface-800'
+              }`}
           >
             <Icon className="w-4 h-4" />
             {label}
@@ -119,9 +118,8 @@ export default function IntegrationsPage() {
 
       {notice && (
         <div
-          className={`p-3 rounded-lg border text-sm flex items-start justify-between gap-3 ${
-            notice.tone === 'good' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
+          className={`p-3 rounded-lg border text-sm flex items-start justify-between gap-3 ${notice.tone === 'good' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
         >
           <span className="flex items-start gap-2">
             {notice.tone === 'good' ? <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
@@ -188,15 +186,15 @@ export default function IntegrationsPage() {
             <li>
               Add the authorised redirect URI:
               <div className="mt-1 bg-surface-100 p-2 rounded border border-surface-200 font-mono text-2xs text-surface-800 select-all">
-                http://localhost:3001/api/v1/integrations/google/callback
+                https://seoapi.missive.digital/api/v1/integrations/google/callback
               </div>
             </li>
             <li>
               Put the Client ID and Secret in <code className="font-mono bg-surface-100 px-1 py-0.5 rounded">backend/.env</code>:
               <pre className="mt-1.5 bg-surface-900 text-surface-100 p-2.5 rounded font-mono text-2xs overflow-x-auto whitespace-pre">
-{`GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+                {`GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-client-secret
-GOOGLE_REDIRECT_URI=http://localhost:3001/api/v1/integrations/google/callback`}
+GOOGLE_REDIRECT_URI=https://seoapi.missive.digital/api/v1/integrations/google/callback`}
               </pre>
             </li>
             <li>Restart the backend (Ctrl + C, then npm run dev).</li>
