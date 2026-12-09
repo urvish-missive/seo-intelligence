@@ -58,3 +58,27 @@ export function effectivePermissions(rolePermissions, allowedPages, roleSlug) {
   for (const page of allowedPages) for (const p of PAGE_PERMISSIONS[page] || []) allowed.add(p);
   return rolePermissions.filter((p) => allowed.has(p));
 }
+
+/**
+ * Website pages a member may see: { [websiteId]: ['https://site.com/page', ...] }.
+ * A website missing from the map (or null overall) = every page of that website.
+ */
+export function parseAllowedUrls(raw) {
+  if (!raw) return null;
+  try {
+    const v = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+    const out = {};
+    for (const [websiteId, urls] of Object.entries(v)) {
+      if (Array.isArray(urls) && urls.length) out[websiteId] = urls.map(String);
+    }
+    return Object.keys(out).length ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+export function serializeAllowedUrls(map) {
+  const clean = parseAllowedUrls(map);
+  return clean ? JSON.stringify(clean) : null;
+}

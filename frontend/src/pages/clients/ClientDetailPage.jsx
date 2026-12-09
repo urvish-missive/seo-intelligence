@@ -2,7 +2,8 @@
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
+import { selectActiveWorkspace, selectCurrentRole } from '../../features/auth/authSlice.js';
+import ClientNotificationsPanel from '../../features/notifications/ClientNotificationsPanel.jsx';
 import {
   useGetClientQuery,
   useAssignClientMemberMutation,
@@ -21,6 +22,7 @@ import {
   Mail,
   UserX,
   ArrowLeft,
+  BellRing,
 } from 'lucide-react';
 import AgencyOverviewTable from '../../features/analytics/components/AgencyOverviewTable.jsx';
 import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
@@ -31,6 +33,8 @@ export default function ClientDetailPage() {
   const workspace = useSelector(selectActiveWorkspace);
 
   const [activeTab, setActiveTab] = useState('overview');
+  const role = useSelector(selectCurrentRole);
+  const isSuperAdmin = ['super_admin', 'SUPER_ADMIN'].includes(role?.slug || role);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState('');
 
@@ -138,12 +142,13 @@ export default function ClientDetailPage() {
 
       {/* Tabs */}
       <div className="border-b border-surface-200">
-        <nav className="flex space-x-8">
+        <nav className="flex space-x-8 overflow-x-auto">
           {[
             { id: 'overview', label: 'Overview', icon: Building2 },
             { id: 'websites', label: `Websites (${client.websites?.length || 0})`, icon: Globe },
             { id: 'team', label: `Team Members (${client.assignedMembers?.length || 0})`, icon: Users },
             { id: 'seo', label: 'SEO Intelligence', icon: BarChart3, badge: 'Phase 6' },
+            ...(isSuperAdmin ? [{ id: 'email', label: 'Email reports & alerts', icon: BellRing }] : []),
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -171,6 +176,8 @@ export default function ClientDetailPage() {
       </div>
 
       {/* Tab Contents */}
+      {activeTab === 'email' && isSuperAdmin && <ClientNotificationsPanel workspaceId={workspace?.id} clientId={clientId} />}
+
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="card p-5 md:col-span-2 space-y-4">

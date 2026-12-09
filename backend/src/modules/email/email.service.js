@@ -544,5 +544,25 @@ EmailService.prototype.sendCredentialsEmail = async function sendCredentialsEmai
   }
 };
 
+/**
+ * Send a ready-made HTML email (reports, alerts) with the workspace's SMTP settings.
+ */
+EmailService.prototype.sendHtmlEmail = async function sendHtmlEmail({ workspaceId, to, subject, html, text }) {
+  const cfg = await this.resolveActiveConfig(workspaceId);
+  if (!cfg) return { sent: false, configured: false, reason: 'SMTP email is not configured.' };
+  const transporter = createTransporter(cfg);
+  try {
+    const info = await transporter.sendMail({ from: formatFromHeader(cfg.fromName, cfg.fromEmail), to, subject, html, text });
+    return { sent: true, configured: true, recipient: to, messageId: info.messageId };
+  } catch (err) {
+    const reason = formatSmtpError(err);
+    logger.warn(`Failed to send "${subject}" to ${to}: ${reason}`);
+    return { sent: false, configured: true, reason };
+  } finally {
+    transporter.close();
+  }
+};
+
+export { escapeHtml };
 export const emailService = new EmailService();
 export default emailService;

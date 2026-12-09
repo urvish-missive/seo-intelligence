@@ -1,0 +1,254 @@
+// frontend/src/features/notifications/ClientNotificationsPanel.jsx
+// Super Admin: who receives this client's overview emails and alerts, and how often.
+
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, CheckCircle2, Eye, Mail, Send, Siren, X } from 'lucide-react';
+import Modal from '../../components/common/Modal.jsx';
+import {
+  useGetClientNotificationsQuery,
+  useUpdateClientNotificationsMutation,
+  useLazyPreviewClientReportQuery,
+  useSendClientReportMutation,
+  useLazyCheckClientAlertsQuery,
+} from './notificationsApi.js';
+
+const REPORTS = [
+  { key: 'dailyReport', period: 'daily', label: 'Daily', when: "Every morning (from 9:00, client's time zone): yesterday vs the day before." },
+  { key: 'weeklyReport', period: 'weekly', label: 'Weekly', when: 'Every Monday: last week (Mon–Sun) vs the week before.' },
+  { key: 'monthlyReport', period: 'monthly', label: 'Monthly', when: 'On the 1st: last month vs the month before.' },
+];
+const ALERTS = [
+  { key: 'country', label: 'New or surging country', hint: 'Visitors from a country that rarely sends traffic, or 4× its usual level.' },
+  { key: 'traffic', label: 'Traffic spike or drop', hint: 'Sessions or search clicks up 60%+ or down 40%+ against the last 14 days.' },
+  { key: 'ranking', label: 'Ranking / CTR drop', hint: 'Average Google position 3+ places worse, or click-through rate down 40%+.' },
+  { key: 'sync', label: 'Sync failures', hint: 'A Google Analytics, Search Console, Bing or Clarity sync failed.' },
+];
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function Toggle({ checked, onChange, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-5 w-9 flex-shrink-0 rounded-full transition-colors ${checked ? 'bg-brand-600' : 'bg-surface-300'}`}
+    >
+      <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-4' : 'translate-x-0.5'}`} />
+    </button>
+  );
+}
+
+export default function ClientNotificationsPanel({ workspaceId, clientId }) {
+  const { data, isLoading, error } = useGetClientNotificationsQuery({ workspaceId, clientId }, { skip: !workspaceId || !clientId });
+  const [save, { isLoading: saving }] = useUpdateClientNotificationsMutation();
+  const [loadPreview, { isFetching: previewing }] = useLazyPreviewClientReportQuery();
+  const [sendNow, { isLoading: sending }] = useSendClientReportMutation();
+  const [checkAlerts, { isFetching: checking }] = useLazyCheckClientAlertsQuery();
+
+  const [form, setForm] = useState(null);
+  const [emailInput, setEmailInput] = useState('');
+  const [msg, setMsg] = useState(null); // { ok, text }
+  const [preview, setPreview] = useState(null);
+  const [alertCheck, setAlertCheck] = useState(null);
+
+  const s = data?.data;
+  useEffect(() => {
+    if (s)
+      setForm({
+        recipients: s.recipients,
+        dailyReport: s.dailyReport,
+        weeklyReport: s.weeklyReport,
+        monthlyReport: s.monthlyReport,
+        alertsEnabled: s.alertsEnabled,
+        alertTypes: s.alertTypes,
+      });
+  }, [s]);
+
+  if (isLoading || (!form && !error)) return <div className="card p-8 text-center text-sm text-surface-400">Loading…</div>;
+  if (error) return <div className="card p-4 text-sm text-rose-700">{error?.data?.message || 'Could not load email settings.'}</div>;
+
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const addEmails = (text) => {
+    const found = String(text).split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    const bad = found.filter((e) => !EMAIL.test(e));
+    const good = found.filter((e) => EMAIL.test(e) && !form.recipients.includes(e));
+    if (good.length) set({ recipients: [...form.recipients, ...good] });
+    setEmailInput(bad.join(', '));
+    if (bad.length) setMsg({ ok: false, text: `Not a valid email: ${bad.join(', ')}` });
+  };
+  const flash = (ok, text) => setMsg({ ok, text });
+
+  const submit = async () => {
+    setMsg(null);
+    if (emailInput.trim()) return addEmails(emailInput);
+    const anyOn = form.dailyReport || form.weeklyReport || form.monthlyReport || form.alertsEnabled;
+    if (anyOn && !form.recipients.length) return flash(false, 'Add at least one recipient email.');
+    if (form.alertsEnabled && !form.alertTypes.length) return flash(false, 'Choose at least one alert type, or turn alerts off.');
+    try {
+      await save({ workspaceId, clientId, ...form }).unwrap();
+      flash(true, 'Saved.');
+    } catch (err) {
+      flash(false, err?.data?.message || 'Could not save.');
+    }
+  };
+
+  const doPreview = async (period) => {
+    setMsg(null);
+    try {
+      const r = await loadPreview({ workspaceId, clientId, period }).unwrap();
+      setPreview(r.data);
+    } catch (err) {
+      flash(false, err?.data?.message || 'Could not build the preview.');
+    }
+  };
+  const doSend = async (period) => {
+    setMsg(null);
+    if (!s.recipients.length) return flash(false, 'Save at least one recipient first.');
+    try {
+      const r = (await sendNow({ workspaceId, clientId, period }).unwrap()).data;
+      flash(r.sent, r.sent ? `Sent "${r.subject}" to ${r.recipients.join(', ')}.` : `Not sent: ${r.reason}`);
+    } catch (err) {
+      flash(false, err?.data?.message || 'Could not send.');
+    }
+  };
+  const doCheck = async () => {
+    setMsg(null);
+    try {
+      setAlertCheck((await checkAlerts({ workspaceId, clientId }).unwrap()).data);
+    } catch (err) {
+      flash(false, err?.data?.message || 'Could not check alerts.');
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {!s.emailConfigured && (
+        <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs flex gap-2">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          <span>Email sending (SMTP) isn't set up yet, so nothing can be sent. Add it under Settings → Email first.</span>
+        </div>
+      )}
+      {msg && (
+        <div className={`p-3 rounded-lg text-xs flex gap-2 border ${msg.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-800'}`}>
+          {msg.ok ? <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0" /> : <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />}
+          <span>{msg.text}</span>
+        </div>
+      )}
+
+      {/* Recipients */}
+      <div className="card p-5 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-surface-900 flex items-center gap-2"><Mail className="w-4 h-4 text-brand-600" /> Recipients</h3>
+          <p className="text-xs text-surface-500 mt-0.5">Everyone here gets this client's reports and alerts, in one email per client. Add your team, the client, or both.</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {form.recipients.map((e) => (
+            <span key={e} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-full bg-surface-100 text-xs text-surface-700">
+              {e}
+              <button type="button" aria-label={`Remove ${e}`} onClick={() => set({ recipients: form.recipients.filter((x) => x !== e) })} className="p-0.5 rounded-full hover:bg-surface-200">
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          ))}
+          {!form.recipients.length && <span className="text-xs text-surface-400">No recipients yet.</span>}
+        </div>
+        <div className="flex gap-2">
+          <input
+            className="input flex-1"
+            placeholder="name@company.com — paste several, separated by commas"
+            value={emailInput}
+            onChange={(e) => setEmailInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ',') {
+                e.preventDefault();
+                addEmails(emailInput);
+              }
+            }}
+            onBlur={() => emailInput.trim() && addEmails(emailInput)}
+          />
+          <button type="button" className="btn-secondary" onClick={() => addEmails(emailInput)}>Add</button>
+        </div>
+      </div>
+
+      {/* Reports */}
+      <div className="card p-5">
+        <h3 className="text-sm font-semibold text-surface-900">Overview reports</h3>
+        <p className="text-xs text-surface-500 mt-0.5 mb-3">Sessions, users, conversions, search clicks, impressions, CTR and position for each website, with the change, top countries and top pages.</p>
+        <div className="divide-y divide-surface-100">
+          {REPORTS.map((r) => (
+            <div key={r.key} className="py-3 flex flex-wrap items-center gap-3">
+              <Toggle checked={form[r.key]} onChange={(v) => set({ [r.key]: v })} label={`${r.label} report`} />
+              <div className="flex-1 min-w-[200px]">
+                <div className="text-sm font-medium text-surface-800">{r.label} report</div>
+                <div className="text-xs text-surface-500">{r.when}{s.lastSent[r.period] ? ` Last sent for ${s.lastSent[r.period]}.` : ''}</div>
+              </div>
+              <button type="button" className="btn-secondary btn-sm" disabled={previewing} onClick={() => doPreview(r.period)}>
+                <Eye className="w-3.5 h-3.5" /> Preview
+              </button>
+              <button type="button" className="btn-secondary btn-sm" disabled={sending || !s.emailConfigured} onClick={() => doSend(r.period)} title="Send this report now to the saved recipients">
+                <Send className="w-3.5 h-3.5" /> Send now
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Alerts */}
+      <div className="card p-5 space-y-3">
+        <div className="flex items-start gap-3">
+          <Toggle checked={form.alertsEnabled} onChange={(v) => set({ alertsEnabled: v })} label="Email alerts" />
+          <div className="flex-1">
+            <h3 className="text-sm font-semibold text-surface-900 flex items-center gap-2"><Siren className="w-4 h-4 text-rose-600" /> Email alerts</h3>
+            <p className="text-xs text-surface-500 mt-0.5">
+              Checked every hour against the latest synced data (Google data arrives about once every 12 hours, usually a day behind). Each change is emailed once.
+            </p>
+          </div>
+          <button type="button" className="btn-secondary btn-sm" disabled={checking} onClick={doCheck}>{checking ? 'Checking…' : 'Check now'}</button>
+        </div>
+        <div className={`grid sm:grid-cols-2 gap-2 ${form.alertsEnabled ? '' : 'opacity-50'}`}>
+          {ALERTS.map((a) => (
+            <label key={a.key} className="flex items-start gap-2 p-2.5 rounded-lg border border-surface-200 cursor-pointer hover:bg-surface-50">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                disabled={!form.alertsEnabled}
+                checked={form.alertTypes.includes(a.key)}
+                onChange={(e) => set({ alertTypes: e.target.checked ? [...form.alertTypes, a.key] : form.alertTypes.filter((x) => x !== a.key) })}
+              />
+              <span>
+                <span className="block text-sm text-surface-800">{a.label}</span>
+                <span className="block text-xs text-surface-500">{a.hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {alertCheck && (
+          <div className="p-3 rounded-lg bg-surface-50 border border-surface-200 text-xs text-surface-700">
+            {alertCheck.alerts.length ? (
+              <>
+                <div className="font-medium mb-1">{alertCheck.alerts.length} new alert(s) right now (not sent by this check):</div>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  {alertCheck.alerts.map((a) => (
+                    <li key={a.key}><strong>{a.websiteName}:</strong> {a.text}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              'Nothing unusual in the latest data.'
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex justify-end">
+        <button type="button" className="btn-primary" disabled={saving} onClick={submit}>{saving ? 'Saving…' : 'Save email settings'}</button>
+      </div>
+
+      <Modal isOpen={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.subject || 'Preview'} maxWidth="max-w-3xl">
+        {preview && <iframe title="Report preview" srcDoc={preview.html} sandbox="" className="w-full h-[70vh] rounded border border-surface-200 bg-white" />}
+      </Modal>
+    </div>
+  );
+}

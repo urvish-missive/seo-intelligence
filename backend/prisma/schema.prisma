@@ -220,6 +220,8 @@ model Membership {
   invitedBy   String?
   // App pages this member may open (JSON array of page keys); null = every page their role allows
   allowedPages String?         @db.Text
+  // Website pages this member may see, per website: { websiteId: [path, ...] }; null = every page
+  allowedUrls  String?         @db.Text
   createdAt   DateTime         @default(now())
   updatedAt   DateTime         @updatedAt
 
@@ -1952,4 +1954,40 @@ model AppLock {
   expiresAt DateTime @map("expires_at") @db.DateTime(3)
 
   @@map("app_locks")
+}
+
+/// Per-client email settings: who gets the overview emails and alerts.
+/// (Tables are also created at startup by config/schemaUpgrades.js.)
+model ClientNotificationSetting {
+  id             String   @id @default(uuid())
+  clientId       String   @unique
+  workspaceId    String
+  recipients     String   @db.Text // JSON array of email addresses
+  dailyReport    Boolean  @default(false)
+  weeklyReport   Boolean  @default(false)
+  monthlyReport  Boolean  @default(false)
+  alertsEnabled  Boolean  @default(false)
+  alertTypes     String?  @db.Text // JSON array: country, traffic, ranking, sync
+  lastDailyFor   String?  @db.VarChar(10)
+  lastWeeklyFor  String?  @db.VarChar(10)
+  lastMonthlyFor String?  @db.VarChar(7)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([workspaceId])
+  @@map("client_notification_settings")
+}
+
+/// Alerts already emailed, so the same event is never sent twice.
+model AlertLog {
+  id        String   @id @default(uuid())
+  clientId  String
+  websiteId String?
+  alertKey  String   @unique @db.VarChar(255)
+  type      String   @db.VarChar(30)
+  message   String   @db.Text
+  sentAt    DateTime @default(now())
+
+  @@index([clientId])
+  @@map("alert_logs")
 }

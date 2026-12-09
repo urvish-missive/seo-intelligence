@@ -296,7 +296,7 @@ export default function ContentTrackerPage() {
   useEffect(() => setSelected(new Set()), [websiteId]);
   const [deletePage] = useDeleteTrackedPageMutation();
 
-  const { websites } = useClientWebsites(workspaceId);
+  const { websites } = useClientWebsites(workspaceId, { includePageLimited: true });
   useEffect(() => {
     if (websites.length && !websites.some((w) => w.id === websiteId)) setWebsiteId(websites[0].id);
   }, [websites, websiteId]);
@@ -516,6 +516,11 @@ export default function ContentTrackerPage() {
         </div>
       ) : (
         <div className="space-y-3">
+          {d.pageLimited && (
+            <div className="p-3 rounded-lg bg-brand-50 border border-brand-100 text-sm text-brand-800">
+              You have access to {d.pages.length} selected page{d.pages.length === 1 ? '' : 's'} of {website?.domain}. Only their numbers are shown.
+            </div>
+          )}
           {!d.gscConnected && (
             <div className="flex gap-2 p-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-900">
               <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-600" />

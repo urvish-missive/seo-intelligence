@@ -56,4 +56,11 @@ const pageKeys = z.enum(['overview', 'charts', 'insights', 'tracker', 'clients',
 export const memberAccessSchema = z.object({
   clientIds: z.array(z.string().uuid()).max(500).default([]),
   allowedPages: z.array(pageKeys).nullable().default(null),
+  // { websiteId: ['https://…', …] } — only these pages of that website; leave a website out for all pages
+  allowedUrls: z
+    .record(
+      z.string().uuid(),
+      z.array(z.string().trim().regex(/^https?:\/\/\S+$/i, 'Page addresses must start with https://').max(2048)).max(500)
+    )
+    .default({}),
 });

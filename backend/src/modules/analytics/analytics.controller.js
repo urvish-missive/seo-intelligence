@@ -5,6 +5,18 @@ import analyticsDataService from './analyticsData.service.js';
 import prisma from '../../config/database.js';
 import { reportDataAggregatorService } from '../reports/services/report-data-aggregator.service.js';
 import { BadRequestError } from '../../middleware/errorHandler.js';
+import { memberVisibility } from '../../middleware/memberScope.js';
+
+/**
+ * Websites a request may read across the workspace: all for Super Admins; for a Member,
+ * their clients' websites, leaving out websites where they only have specific pages.
+ */
+async function readableWebsiteIds(req, workspaceId) {
+  const v = await memberVisibility(req.user.id, req.user.role, workspaceId);
+  if (v.all) return null;
+  return v.websiteIds.filter((id) => !v.allowedUrls[id]);
+}
+const keepReadable = (ids, readable) => (readable ? ids.filter((id) => readable.includes(id)) : ids);
 import { monthlyChartService, getChartCatalogue } from './monthlyChart.service.js';
 import { insightsService } from './insights.service.js';
 import { insightsSummaryService } from './insightsSummary.service.js';
@@ -277,7 +289,7 @@ export class AnalyticsController {
       const range = readDateRange(req.query);
       if (!ids.length) throw new BadRequestError('Choose at least one website.');
       if (!range.startDate) throw new BadRequestError('startDate and endDate are required.');
-      const data = await insightsService.getTopKeywords(workspaceId, ids, range);
+      const data = await insightsService.getTopKeywords(workspaceId, keepReadable(ids, await readableWebsiteIds(req, workspaceId)), range);
       res.json({ success: true, data });
     } catch (err) {
       next(err);
@@ -291,7 +303,7 @@ export class AnalyticsController {
       const ids = String(req.query.websiteIds || '').split(',').map((x) => x.trim()).filter(Boolean).slice(0, 50);
       if (!ids.length) throw new BadRequestError('Choose at least one website.');
       // Only websites in this workspace
-      const owned = await prisma.website.findMany({ where: { id: { in: ids }, workspaceId }, select: { id: true } });
+      const owned = await prisma.website.findMany({ where: { id: { in: keepReadable(ids, await readableWebsiteIds(req, workspaceId)) }, workspaceId }, select: { id: true } });
       const data = await insightsService.getCountryGeoMulti(workspaceId, owned.map((w) => w.id), readDateRange(req.query), {
         country: req.query.country,
         channel: req.query.channel === 'all' ? 'all' : 'organic',
@@ -370,7 +382,9 @@ export class AnalyticsController {
     try {
       const { workspaceId } = req.params;
 
-      const result = await analyticsDataService.getAgencyOverview(workspaceId, readDateRange(req.query));
+      const result = await analyticsDataService.getAgencyOverview(workspaceId, readDateRange(req.query), {
+        websiteIds: await readableWebsiteIds(req, workspaceId),
+      });
 
       res.json({ success: true, data: result });
     } catch (err) {

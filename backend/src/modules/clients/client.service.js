@@ -10,7 +10,7 @@ export class ClientService {
    * List clients with workspace scoping, assignment filtering, search, and pagination
    */
   async listClients(workspaceId, user, { search, status, page = 1, limit = 20, sortBy = 'createdAt', sortDir = 'desc' }) {
-    const isGlobalAdmin = ['super_admin', 'admin', 'SUPER_ADMIN', 'ADMIN'].includes(user.role);
+    const isGlobalAdmin = ['super_admin', 'SUPER_ADMIN'].includes(user.role);
 
     const where = {
       workspaceId,

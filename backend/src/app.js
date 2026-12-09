@@ -23,6 +23,8 @@ import clarityRoutes from './modules/integrations/clarity/clarity.routes.js';
 import bingRoutes from './modules/integrations/bing/bing.routes.js';
 import gscAiRoutes from './modules/integrations/gsc/gscAi.routes.js';
 import trackerRoutes from './modules/tracker/tracker.routes.js';
+import notificationRoutes from './modules/notifications/notification.routes.js';
+import { memberWebsiteScope, memberWebsiteFromRequest } from './middleware/memberScope.js';
 import emailRoutes from './modules/email/email.routes.js';
 import analyticsRoutes from './modules/analytics/analytics.routes.js';
 import syncRoutes from './modules/sync/sync.routes.js';
@@ -96,6 +98,10 @@ export function createApp() {
   app.use('/api', apiLimiter);
 
   // ─── API Routes (v1) ─────────────────────────────────────────────────
+  // Members: only assigned clients' websites, and only chosen pages where limited
+  app.use('/api/v1/workspaces/:workspaceId/websites/:websiteId', memberWebsiteScope);
+  app.use('/api/v1/workspaces/:workspaceId/reports', memberWebsiteFromRequest);
+  app.use('/api/v1/workspaces/:workspaceId/ai', memberWebsiteFromRequest);
   app.use('/api/v1', healthRoutes);
   app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1/workspaces', workspaceRoutes);
@@ -108,6 +114,7 @@ export function createApp() {
   app.use('/api/v1', bingRoutes);
   app.use('/api/v1', gscAiRoutes);
   app.use('/api/v1', trackerRoutes);
+  app.use('/api/v1', notificationRoutes);
   app.use('/api/v1', emailRoutes);
   app.use('/api/v1', analyticsRoutes);
   app.use('/api/v1', syncRoutes);

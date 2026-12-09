@@ -15,7 +15,7 @@ import {
   AppError,
 } from '../../middleware/errorHandler.js';
 import { emailService } from '../email/email.service.js';
-import { APP_PAGES, parseAllowedPages, serializeAllowedPages, MEMBER_ROLE_SLUG } from './pageAccess.js';
+import { APP_PAGES, parseAllowedPages, serializeAllowedPages, MEMBER_ROLE_SLUG, parseAllowedUrls, serializeAllowedUrls } from './pageAccess.js';
 
 const isSuperAdmin = (roleSlug) => roleSlug === 'super_admin' || roleSlug === 'SUPER_ADMIN';
 // These roles see every client in the workspace, so client assignment doesn't limit them
@@ -673,7 +673,7 @@ export class MemberService {
     const [clients, assigned] = await Promise.all([
       prisma.client.findMany({
         where: { workspaceId, archivedAt: null },
-        select: { id: true, name: true, _count: { select: { websites: true } } },
+        select: { id: true, name: true, websites: { where: { status: { not: 'ARCHIVED' } }, select: { id: true, name: true, domain: true }, orderBy: { name: 'asc' } } },
         orderBy: { name: 'asc' },
       }),
       prisma.clientMember.findMany({
@@ -687,9 +687,10 @@ export class MemberService {
       member: { id: membership.id, userId: membership.userId, name: membership.user.name, email: membership.user.email, role: membership.role, isOwner },
       seesAllClients: SEES_ALL_CLIENTS.includes(membership.role.slug),
       editable: !isOwner && membership.userId !== actorUserId && (!isSuperAdmin(membership.role.slug) || isSuperAdmin(currentUserRole)),
-      clients: clients.map((c) => ({ id: c.id, name: c.name, websites: c._count.websites, assigned: assignedIds.has(c.id) })),
+      clients: clients.map((c) => ({ id: c.id, name: c.name, websites: c.websites.length, websiteList: c.websites, assigned: assignedIds.has(c.id) })),
       pages: APP_PAGES,
       allowedPages: parseAllowedPages(membership.allowedPages),
+      allowedUrls: parseAllowedUrls(membership.allowedUrls) || {},
     };
   }
 
@@ -698,12 +699,19 @@ export class MemberService {
    * clientIds: the full set of clients they should be assigned to.
    * allowedPages: page keys, or null for every page their role allows.
    */
-  async updateMemberAccess(workspaceId, memberId, actorUserId, currentUserRole, { clientIds, allowedPages }) {
+  async updateMemberAccess(workspaceId, memberId, actorUserId, currentUserRole, { clientIds, allowedPages, allowedUrls }) {
     const membership = await this._loadMemberForAccess(workspaceId, memberId, actorUserId, currentUserRole);
     this._assertCanEditAccess(membership, actorUserId, currentUserRole);
 
     const wanted = (await prisma.client.findMany({ where: { workspaceId, id: { in: clientIds } }, select: { id: true } })).map((c) => c.id);
     const pagesValue = serializeAllowedPages(allowedPages);
+    // Page limits only for websites of their clients
+    const ownSites = new Set(
+      (await prisma.website.findMany({ where: { workspaceId, clientId: { in: wanted } }, select: { id: true } })).map((w) => w.id)
+    );
+    const urlsValue = serializeAllowedUrls(
+      Object.fromEntries(Object.entries(allowedUrls || {}).filter(([websiteId]) => ownSites.has(websiteId)))
+    );
 
     await prisma.$transaction([
       prisma.clientMember.deleteMany({
@@ -713,7 +721,7 @@ export class MemberService {
         data: wanted.map((clientId) => ({ clientId, userId: membership.userId, assignedById: actorUserId })),
         skipDuplicates: true,
       }),
-      prisma.membership.update({ where: { id: membership.id }, data: { allowedPages: pagesValue } }),
+      prisma.membership.update({ where: { id: membership.id }, data: { allowedPages: pagesValue, allowedUrls: urlsValue } }),
       prisma.auditLog.create({
         data: {
           workspaceId,
@@ -721,7 +729,7 @@ export class MemberService {
           action: 'member.access_updated',
           entityType: 'Membership',
           entityId: membership.id,
-          metadata: { email: membership.user.email, clients: wanted.length, pages: parseAllowedPages(pagesValue) ?? 'all' },
+          metadata: { email: membership.user.email, clients: wanted.length, pages: parseAllowedPages(pagesValue) ?? 'all', limitedWebsites: Object.keys(parseAllowedUrls(urlsValue) || {}).length },
         },
       }),
     ]);

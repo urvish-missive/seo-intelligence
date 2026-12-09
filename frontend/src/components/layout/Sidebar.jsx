@@ -16,13 +16,11 @@ import {
   Plug,
   X,
 } from 'lucide-react';
-import { useSelector } from 'react-redux';
-import { selectCurrentRole, selectAllowedPages } from '../../features/auth/authSlice.js';
+import { useEffectivePages } from '../../features/auth/useEffectivePages.js';
 import { canOpenPage, pageKeyForPath } from '../../features/auth/pageAccess.js';
 
 export default function Sidebar({ isOpen = false, onClose }) {
-  const currentRole = useSelector(selectCurrentRole);
-  const allowedPages = useSelector(selectAllowedPages);
+  const allowedPages = useEffectivePages();
 
   const mainNavigation = [
     { name: 'Overview', href: '/', icon: LayoutDashboard },

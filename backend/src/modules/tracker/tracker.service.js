@@ -180,10 +180,14 @@ export class TrackerService {
    *   show 'tracked' only the pages you added or imported
    * No import needed: Search Console already knows the website's pages.
    */
-  async list(workspaceId, websiteId, { weeks: weekCount = 12, refresh = false, show = 'all', limit = 1000 } = {}) {
+  async list(workspaceId, websiteId, { weeks: weekCount = 12, refresh = false, show = 'all', limit = 1000, onlyUrls = null } = {}) {
     const website = await this.website(workspaceId, websiteId);
     const weeks = lastWeeks(Math.min(MAX_WEEKS, Math.max(1, Number(weekCount) || 12)));
-    const tracked = await prisma.trackedPage.findMany({ where: { websiteId }, orderBy: [{ publishedOn: 'desc' }, { createdAt: 'desc' }] });
+    // A page-limited member sees only their pages (matched like Search Console URLs)
+    const onlyKeys = Array.isArray(onlyUrls) ? new Set(onlyUrls.map(urlKey)) : null;
+    const tracked = (await prisma.trackedPage.findMany({ where: { websiteId }, orderBy: [{ publishedOn: 'desc' }, { createdAt: 'desc' }] })).filter(
+      (p) => !onlyKeys || onlyKeys.has(urlKey(p.url))
+    );
     const sync = await this.ensureWeeks(websiteId, weeks, { force: refresh });
 
     const rows = await prisma.trackedPageWeek.findMany({
@@ -213,6 +217,11 @@ export class TrackerService {
     const trackedByKey = new Map(tracked.map((p) => [urlKey(p.url), p]));
     const keys = new Set(trackedByKey.keys());
     if (show !== 'tracked') for (const key of urlFor.keys()) keys.add(key);
+    if (onlyKeys) {
+      for (const key of [...keys]) if (!onlyKeys.has(key)) keys.delete(key);
+      // Their pages are always listed, even before Search Console has data for them
+      for (const u of onlyUrls) if (!keys.has(urlKey(u))) { keys.add(urlKey(u)); if (!urlFor.has(urlKey(u))) urlFor.set(urlKey(u), { url: u, impressions: 0 }); }
+    }
 
     let out = [...keys].map((key) => {
       const p = trackedByKey.get(key);
@@ -257,6 +266,7 @@ export class TrackerService {
       trackedCount: tracked.length,
       totalPages,
       pageTypes: [...new Set(tracked.map((p) => p.pageType).filter(Boolean))].sort(),
+      pageLimited: Boolean(onlyKeys),
       pages: out,
     };
   }
@@ -412,8 +422,8 @@ export class TrackerService {
   // ─── Excel in the old sheet's layout ─────────────────────────────────────
 
   /** @param {string[]} [keys] only these pages (urlKey values), in the order given */
-  async exportXlsx(workspaceId, websiteId, { weeks = 12, show = 'all', keys } = {}) {
-    const d = await this.list(workspaceId, websiteId, { weeks, show, limit: 5000 });
+  async exportXlsx(workspaceId, websiteId, { weeks = 12, show = 'all', keys, onlyUrls = null } = {}) {
+    const d = await this.list(workspaceId, websiteId, { weeks, show, limit: 5000, onlyUrls });
     if (Array.isArray(keys) && keys.length) {
       const byKey = new Map(d.pages.map((p) => [p.key, p]));
       d.pages = keys.map((k) => byKey.get(k)).filter(Boolean);

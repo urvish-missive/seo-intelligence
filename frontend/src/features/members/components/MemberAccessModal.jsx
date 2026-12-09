@@ -4,6 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import Modal from '../../../components/common/Modal.jsx';
 import AccessPicker from './AccessPicker.jsx';
+import WebsitePagesPicker from './WebsitePagesPicker.jsx';
 import { useGetMemberAccessQuery, useUpdateMemberAccessMutation } from '../membersApi.js';
 import { AlertCircle } from 'lucide-react';
 
@@ -13,19 +14,21 @@ export default function MemberAccessModal({ member, workspaceId, onClose, onSave
     { skip: !member, refetchOnMountOrArgChange: true }
   );
   const [save, { isLoading: isSaving }] = useUpdateMemberAccessMutation();
-  const [value, setValue] = useState({ clientIds: [], allowedPages: null });
+  const [value, setValue] = useState({ clientIds: [], allowedPages: null, allowedUrls: {} });
   const [saveError, setSaveError] = useState('');
 
   const access = data?.data;
   useEffect(() => {
     if (access) {
-      setValue({ clientIds: access.clients.filter((c) => c.assigned).map((c) => c.id), allowedPages: access.allowedPages });
+      setValue({ clientIds: access.clients.filter((c) => c.assigned).map((c) => c.id), allowedPages: access.allowedPages, allowedUrls: access.allowedUrls || {} });
       setSaveError('');
     }
   }, [access]);
 
   const submit = async () => {
     setSaveError('');
+    const empty = Object.entries(value.allowedUrls || {}).find(([, urls]) => !urls.length);
+    if (empty) return setSaveError('A website is set to "Only these pages" with no pages chosen. Choose pages or switch it to All pages.');
     try {
       await save({ workspaceId, memberId: member.id, ...value }).unwrap();
       onSaved?.(`Access updated for ${member.name}.`);
@@ -65,6 +68,16 @@ export default function MemberAccessModal({ member, workspaceId, onClose, onSave
             seesAllClients={access.seesAllClients}
             disabled={!access.editable}
           />
+          {!access.seesAllClients && (
+            <WebsitePagesPicker
+              workspaceId={workspaceId}
+              clients={access.clients}
+              clientIds={value.clientIds}
+              value={value.allowedUrls}
+              onChange={(allowedUrls) => setValue((v) => ({ ...v, allowedUrls }))}
+              disabled={!access.editable}
+            />
+          )}
           <div className="flex justify-end gap-2 pt-2 border-t border-surface-100">
             <button type="button" onClick={onClose} className="btn-secondary">
               Cancel

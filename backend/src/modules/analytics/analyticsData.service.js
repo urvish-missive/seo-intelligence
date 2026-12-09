@@ -1008,12 +1008,13 @@ export class AnalyticsDataService {
   // ───────────────────────────────────────────────────────────────────────────
   // 5. AGENCY & MULTI-WEBSITE OVERVIEW
   // ───────────────────────────────────────────────────────────────────────────
-  async getAgencyOverview(workspaceId, { startDate, endDate } = {}) {
+  async getAgencyOverview(workspaceId, { startDate, endDate } = {}, { websiteIds = null } = {}) {
+    // websiteIds: limit to these websites (a Member's); null = all
     const clients = await prisma.client.findMany({
-      where: { workspaceId, status: 'ACTIVE' },
+      where: { workspaceId, status: 'ACTIVE', ...(websiteIds ? { websites: { some: { id: { in: websiteIds } } } } : {}) },
       include: {
         websites: {
-          where: { status: 'ACTIVE' },
+          where: { status: 'ACTIVE', ...(websiteIds ? { id: { in: websiteIds } } : {}) },
           include: {
             integrations: {
               select: {

@@ -4,13 +4,14 @@
 import prisma from '../../config/database.js';
 import { NotFoundError, ConflictError } from '../../middleware/errorHandler.js';
 import { normalizeDomain } from './website.validation.js';
+import { parseAllowedUrls } from '../members/pageAccess.js';
 
 export class WebsiteService {
   /**
    * List websites in a workspace (optionally filtered by clientId and status)
    */
   async listWebsites(workspaceId, user, { clientId, status, search }) {
-    const isGlobalAdmin = ['super_admin', 'admin', 'SUPER_ADMIN', 'ADMIN'].includes(user.role);
+    const isGlobalAdmin = ['super_admin', 'SUPER_ADMIN'].includes(user.role);
 
     const where = {
       workspaceId,
@@ -36,7 +37,7 @@ export class WebsiteService {
         : {}),
     };
 
-    return prisma.website.findMany({
+    const websites = await prisma.website.findMany({
       where,
       include: {
         client: {
@@ -63,6 +64,12 @@ export class WebsiteService {
       },
       orderBy: { createdAt: 'desc' },
     });
+    if (isGlobalAdmin) return websites;
+
+    // Websites where this member only has specific pages
+    const membership = await prisma.membership.findFirst({ where: { workspaceId, userId: user.id }, select: { allowedUrls: true } });
+    const limits = parseAllowedUrls(membership?.allowedUrls) || {};
+    return websites.map((w) => (limits[w.id] ? { ...w, pageLimited: true, allowedUrls: limits[w.id] } : w));
   }
 
   /**

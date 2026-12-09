@@ -13,7 +13,7 @@ export class ReportService {
    * Helper to verify user access to target website within workspace.
    */
   async verifyWebsiteAccess(workspaceId, websiteId, user) {
-    const isGlobalAdmin = ['super_admin', 'admin', 'SUPER_ADMIN', 'ADMIN'].includes(user?.role);
+    const isGlobalAdmin = ['super_admin', 'SUPER_ADMIN'].includes(user?.role);
 
     const where = {
       id: websiteId,
@@ -116,7 +116,7 @@ export class ReportService {
     if (status) where.status = status;
 
     // Non-admin scoping
-    const isGlobalAdmin = ['super_admin', 'admin', 'SUPER_ADMIN', 'ADMIN'].includes(user?.role);
+    const isGlobalAdmin = ['super_admin', 'SUPER_ADMIN'].includes(user?.role);
     if (!isGlobalAdmin && user?.id) {
       where.client = {
         members: { some: { userId: user.id } },

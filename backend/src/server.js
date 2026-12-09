@@ -11,6 +11,7 @@ import { startReportWorker, stopReportWorker } from './modules/reports/workers/r
 import { syncSchedulerService } from './services/sync/syncScheduler.service.js';
 import logger from './utils/logger.js';
 import { applySchemaUpgrades } from './config/schemaUpgrades.js';
+import { startNotificationScheduler, stopNotificationScheduler } from './modules/notifications/notification.service.js';
 
 const app = createApp();
 
@@ -87,6 +88,7 @@ function start() {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info(`${signal} received — shutting down gracefully`);
+    stopNotificationScheduler();
     setTimeout(() => {
       logger.warn('Shutdown took too long; exiting now. Unfinished jobs resume on the next start.');
       process.exit(0);
@@ -127,6 +129,7 @@ function start() {
     startAnalysisWorker();
     startReportWorker();
     await syncSchedulerService.initScheduler();
+    startNotificationScheduler();
   })().catch((err) => logger.error('Background startup failed', { error: err.message, stack: err.stack }));
 }
 

@@ -42,11 +42,22 @@ export const selectActiveClientId = (state) => {
   return (wsId && state.clientFilter.byWorkspace[wsId]) || '';
 };
 
-/** Websites of the workspace, narrowed to the client picked in the header. */
-export function useClientWebsites(workspaceId) {
+/**
+ * Websites of the workspace, narrowed to the client picked in the header.
+ * Websites where a member only has specific pages (pageLimited) are left out unless
+ * includePageLimited — only Content tracker can show those.
+ */
+export function useClientWebsites(workspaceId, { includePageLimited = false } = {}) {
   const clientId = useSelector(selectActiveClientId);
   const query = useGetWebsitesQuery({ workspaceId }, { skip: !workspaceId });
-  const all = query.data?.data || [];
+  const all = (query.data?.data || []).filter((w) => includePageLimited || !w.pageLimited);
   const websites = clientId ? all.filter((w) => w.clientId === clientId) : all;
   return { ...query, websites, clientId };
+}
+
+/** True when every website this person can see is limited to specific pages. */
+export function usePageLimitedOnly(workspaceId) {
+  const query = useGetWebsitesQuery({ workspaceId }, { skip: !workspaceId });
+  const all = query.data?.data || [];
+  return all.length > 0 && all.every((w) => w.pageLimited);
 }

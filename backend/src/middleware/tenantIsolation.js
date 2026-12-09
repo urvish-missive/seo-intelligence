@@ -90,7 +90,7 @@ export async function requireClientAccess(req, res, next) {
     }
 
     // Super Admin or Admin can access all workspace clients
-    const isGlobalAdmin = ['super_admin', 'admin', 'SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
+    const isGlobalAdmin = ['super_admin', 'SUPER_ADMIN'].includes(req.user.role);
     if (!isGlobalAdmin) {
       const assignment = await prisma.clientMember.findUnique({
         where: {
@@ -141,7 +141,7 @@ export async function requireWebsiteAccess(req, res, next) {
       return next(new NotFoundError('Website'));
     }
 
-    const isGlobalAdmin = ['super_admin', 'admin', 'SUPER_ADMIN', 'ADMIN'].includes(req.user.role);
+    const isGlobalAdmin = ['super_admin', 'SUPER_ADMIN'].includes(req.user.role);
     if (!isGlobalAdmin && req.user?.id) {
       const assignment = await prisma.clientMember.findUnique({
         where: {

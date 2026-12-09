@@ -9,6 +9,7 @@ import { MEMBER_ROLE_SLUG, MEMBER_PERMISSIONS } from '../modules/members/pageAcc
 
 const COLUMNS = [
   { table: 'memberships', column: 'allowedPages', definition: 'TEXT NULL' },
+  { table: 'memberships', column: 'allowedUrls', definition: 'TEXT NULL' },
   {
     table: 'users',
     column: 'mustChangePassword',
@@ -16,7 +17,44 @@ const COLUMNS = [
   },
 ];
 
+// New tables, matching prisma/schema.prisma; created only if missing
+const TABLES = [
+  `CREATE TABLE IF NOT EXISTS client_notification_settings (
+    id VARCHAR(191) NOT NULL,
+    clientId VARCHAR(191) NOT NULL,
+    workspaceId VARCHAR(191) NOT NULL,
+    recipients TEXT NOT NULL,
+    dailyReport BOOLEAN NOT NULL DEFAULT false,
+    weeklyReport BOOLEAN NOT NULL DEFAULT false,
+    monthlyReport BOOLEAN NOT NULL DEFAULT false,
+    alertsEnabled BOOLEAN NOT NULL DEFAULT false,
+    alertTypes TEXT NULL,
+    lastDailyFor VARCHAR(10) NULL,
+    lastWeeklyFor VARCHAR(10) NULL,
+    lastMonthlyFor VARCHAR(7) NULL,
+    createdAt DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updatedAt DATETIME(3) NOT NULL,
+    UNIQUE INDEX client_notification_settings_clientId_key (clientId),
+    INDEX client_notification_settings_workspaceId_idx (workspaceId),
+    PRIMARY KEY (id)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS alert_logs (
+    id VARCHAR(191) NOT NULL,
+    clientId VARCHAR(191) NOT NULL,
+    websiteId VARCHAR(191) NULL,
+    alertKey VARCHAR(255) NOT NULL,
+    type VARCHAR(30) NOT NULL,
+    message TEXT NOT NULL,
+    sentAt DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    UNIQUE INDEX alert_logs_alertKey_key (alertKey),
+    INDEX alert_logs_clientId_idx (clientId),
+    PRIMARY KEY (id)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+];
+
 export async function applySchemaUpgrades() {
+  for (const sql of TABLES) await prisma.$executeRawUnsafe(sql);
+
   for (const { table, column, definition } of COLUMNS) {
     const rows = await prisma.$queryRaw`
       SELECT COUNT(*) AS n FROM information_schema.COLUMNS

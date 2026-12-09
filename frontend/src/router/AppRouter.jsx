@@ -4,8 +4,9 @@
 import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { selectIsAuthenticated, selectCurrentUser, selectAllowedPages } from '../features/auth/authSlice.js';
+import { selectIsAuthenticated, selectCurrentUser } from '../features/auth/authSlice.js';
 import { canOpenPage, pageKeyForPath, firstAllowedHref } from '../features/auth/pageAccess.js';
+import { useEffectivePages } from '../features/auth/useEffectivePages.js';
 import LoadingScreen from '../components/common/LoadingScreen.jsx';
 import AppLayout from '../components/layout/AppLayout.jsx';
 
@@ -43,7 +44,7 @@ function ProtectedRoute({ children }) {
 // Pages an admin hasn't allowed this member go to the first page they can open
 function PageAccessGuard({ children }) {
   const { pathname } = useLocation();
-  const allowedPages = useSelector(selectAllowedPages);
+  const allowedPages = useEffectivePages();
   if (canOpenPage(allowedPages, pageKeyForPath(pathname))) return children;
   const fallback = firstAllowedHref(allowedPages);
   if (fallback && fallback !== pathname) return <Navigate to={fallback} replace />;

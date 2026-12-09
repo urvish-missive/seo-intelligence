@@ -107,7 +107,7 @@ export default function ReportsPage() {
   });
 
   const { data: clientsData } = useGetClientsQuery({ workspaceId }, { skip: !workspaceId });
-  const { data: websitesData } = useGetWebsitesQuery({ workspaceId }, { skip: !workspaceId });
+  const { data: websitesData } = useGetWebsitesQuery({ workspaceId }, { skip: !workspaceId, selectFromResult: (r) => ({ ...r, data: r.data && { ...r.data, data: (r.data.data || []).filter((w) => !w.pageLimited) } }) });
 
   // Mutations
   const [createReport, { isLoading: isGenerating }] = useCreateReportMutation();
