@@ -29,8 +29,6 @@ import syncRoutes from './modules/sync/sync.routes.js';
 import seoAnalysisRoutes from './modules/seo-analysis/routes/seo-analysis.routes.js';
 import aiRoutes from './modules/ai/routes/ai.routes.js';
 import reportRoutes from './modules/reports/routes/report.routes.js';
-import mcpStreamableRouter from './mcp/transports/streamable-http.transport.js';
-import mcpAdminRoutes from './mcp/routes/mcp-admin.routes.js';
 
 export function createApp() {
   const app = express();
@@ -116,8 +114,6 @@ export function createApp() {
   app.use('/api/v1', seoAnalysisRoutes);
   app.use('/api/v1', aiRoutes);
   app.use('/api/v1/workspaces/:workspaceId/reports', reportRoutes);
-  app.use('/api/v1/mcp', mcpStreamableRouter);
-  app.use('/api/v1', mcpAdminRoutes);
 
   // 404 handler
   app.use((req, res) => {

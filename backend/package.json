@@ -7,7 +7,6 @@
   "scripts": {
     "start": "node --env-file=.env src/server.js",
     "workers": "node --env-file=.env src/workers/index.js",
-    "mcp:stdio": "node --env-file=.env src/mcp/transports/stdio.transport.js",
     "dev": "node --env-file=.env --watch-path=src src/server.js",
     "tunnel": "node --env-file=.env scripts/tunnel.mjs",
     "db:generate": "prisma generate",
@@ -24,7 +23,6 @@
     "db:push": "prisma db push"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/client": "^6.1.0",
     "argon2": "^0.41.1",
     "axios": "^1.7.9",

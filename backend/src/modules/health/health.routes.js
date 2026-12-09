@@ -26,7 +26,7 @@ router.get('/health', (req, res) => {
 
 /**
  * GET /api/v1/health/detailed
- * Full system health — checks DB, the MySQL job queues, Ollama, and MCP subsystem.
+ * Full system health — checks DB, the MySQL job queues and Ollama.
  * No credentials, tokens, or sensitive configurations are ever exposed.
  */
 router.get('/health/detailed', async (req, res) => {
@@ -34,7 +34,6 @@ router.get('/health/detailed', async (req, res) => {
     database: { status: 'unknown', message: null },
     queues: { status: 'unknown', message: null, details: {} },
     ollama: { status: 'unknown', message: null },
-    mcp: { status: 'unknown', message: null, details: {} },
   };
 
   // ─── Database check ──────────────────────────────────────────────
@@ -125,29 +124,6 @@ router.get('/health/detailed', async (req, res) => {
         message: `Ollama not reachable — ${err.message}`,
       };
     }
-  }
-
-  // ─── MCP Subsystem check ──────────────────────────────────────────
-  try {
-    const { MCP_SERVER_CONFIG } = await import('../../mcp/server/mcp.config.js');
-    checks.mcp = {
-      status: 'healthy',
-      message: 'MCP server definition and tools registered',
-      details: {
-        serverName: MCP_SERVER_CONFIG.name,
-        version: MCP_SERVER_CONFIG.version,
-        transports: MCP_SERVER_CONFIG.supportedTransports,
-        toolsCount: 20,
-        resourcesCount: 3,
-        promptsCount: 3,
-      },
-    };
-  } catch (err) {
-    checks.mcp = {
-      status: 'unhealthy',
-      message: `MCP configuration error: ${err.message}`,
-      details: {},
-    };
   }
 
   // Critical dependencies: database is essential. Ollama / Queues may be partial/degraded in dev.

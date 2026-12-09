@@ -21,7 +21,6 @@ const MembersPage = lazy(() => import('../pages/members/MembersPage.jsx'));
 const RolesPage = lazy(() => import('../pages/settings/RolesPage.jsx'));
 const IntegrationsPage = lazy(() => import('../pages/integrations/IntegrationsPage.jsx'));
 const AIAssistantPage = lazy(() => import('../pages/ai/AIAssistantPage.jsx'));
-const MCPManagementPage = lazy(() => import('../pages/settings/MCPManagementPage.jsx'));
 const ReportsPage = lazy(() => import('../pages/reports/ReportsPage.jsx'));
 const ChartsPage = lazy(() => import('../pages/charts/ChartsPage.jsx'));
 const InsightsPage = lazy(() => import('../pages/insights/InsightsPage.jsx'));
@@ -61,7 +60,6 @@ export default function AppRouter() {
           <Route path="members" element={<MembersPage />} />
           <Route path="settings/roles" element={<RolesPage />} />
           <Route path="settings/integrations" element={<IntegrationsPage />} />
-          <Route path="settings/mcp" element={<MCPManagementPage />} />
           <Route path="integrations" element={<Navigate to="/settings/integrations" replace />} />
           <Route path="ai-assistant" element={<AIAssistantPage />} />
           <Route path="reports" element={<ReportsPage />} />

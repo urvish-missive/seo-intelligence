@@ -46,10 +46,6 @@ const envSchema = z.object({
   OLLAMA_TIMEOUT_MS: z.string().default('120000').transform(Number),
   OLLAMA_MAX_CONTEXT_TOKENS: z.string().default('8000').transform(Number),
 
-  // MCP
-  MCP_SECRET: z.string().optional(),
-  MCP_WORKSPACE_ID: z.string().optional(),
-
   // Sync
   DEFAULT_SYNC_INTERVAL_MINUTES: z.string().default('360').transform(Number),
   MAX_SYNC_RETRIES: z.string().default('3').transform(Number),

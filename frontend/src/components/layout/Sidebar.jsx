@@ -15,7 +15,6 @@ import {
   Sparkles,
   FileText,
   Plug,
-  Terminal,
   X,
 } from 'lucide-react';
 import { useSelector } from 'react-redux';
@@ -38,7 +37,6 @@ export default function Sidebar({ isOpen = false, onClose }) {
     { name: 'Team Members', href: '/members', icon: Users },
     ...(isSuperOrAdmin ? [
       { name: 'Roles & RBAC', href: '/settings/roles', icon: ShieldCheck },
-      { name: 'MCP Server', href: '/settings/mcp', icon: Terminal },
     ] : []),
   ];
 
