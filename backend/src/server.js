@@ -66,18 +66,18 @@ function start() {
   // Listen first: hosts such as Hostinger (LiteSpeed) require listen() within a few seconds.
   // The database and background jobs start right after, without holding up the port.
   const server = app.listen(env.PORT, () => {
-    logger.info(`
-╔════════════════════════════════════════════════════╗
-║       Missive SEO Intelligence Platform            ║
-║       Backend API Server                           ║
-╠════════════════════════════════════════════════════╣
-║  Status:   Running                                 ║
-║  Port:     ${String(env.PORT).padEnd(40)}║
-║  Mode:     ${env.NODE_ENV.padEnd(40)}║
-║  API:      http://localhost:${env.PORT}/api/v1          ║
-║  Health:   http://localhost:${env.PORT}/api/v1/health   ║
-╚════════════════════════════════════════════════════╝
-    `);
+    // Public address when PUBLIC_API_URL is set (e.g. behind Hostinger's web server), else the local one
+    const publicBase = String(env.PUBLIC_API_URL || '').replace(/\/+$/, '');
+    const base = publicBase || `http://localhost:${env.PORT}`;
+    logger.info(
+      [
+        'Missive SEO Intelligence — Backend API Server running',
+        `  Mode:    ${env.NODE_ENV}`,
+        `  Port:    ${env.PORT}${publicBase ? ' (internal; the web server forwards public requests here)' : ''}`,
+        `  API:     ${base}/api/v1`,
+        `  Health:  ${base}/api/v1/health`,
+      ].join('\n')
+    );
   });
 
   // Graceful shutdown (forced after 20 s so a redeploy never hangs)
