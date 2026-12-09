@@ -1,7 +1,7 @@
 // backend/src/modules/auth/auth.service.js
 // Authentication service — registration, login, refresh rotation, sessions, password reset.
 
-import { parseAllowedPages } from '../members/pageAccess.js';
+import { parseAllowedPages, effectivePermissions } from '../members/pageAccess.js';
 import { v4 as uuidv4 } from 'uuid';
 import prisma from '../../config/database.js';
 import {
@@ -74,7 +74,11 @@ export class AuthService {
       activeMembership = user.memberships[0];
     }
 
-    const permissions = activeMembership.role.permissions.map(rp => rp.permission.key);
+    const permissions = effectivePermissions(
+      activeMembership.role.permissions.map(rp => rp.permission.key),
+      parseAllowedPages(activeMembership.allowedPages),
+      activeMembership.role.slug
+    );
 
     const workspaces = user.memberships.map(m => ({
       id: m.workspace.id,

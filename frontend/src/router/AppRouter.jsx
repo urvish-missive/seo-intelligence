@@ -20,7 +20,6 @@ const ClientDetailPage = lazy(() => import('../pages/clients/ClientDetailPage.js
 const WebsitesPage = lazy(() => import('../pages/websites/WebsitesPage.jsx'));
 const WebsiteDetailPage = lazy(() => import('../pages/websites/WebsiteDetailPage.jsx'));
 const MembersPage = lazy(() => import('../pages/members/MembersPage.jsx'));
-const RolesPage = lazy(() => import('../pages/settings/RolesPage.jsx'));
 const IntegrationsPage = lazy(() => import('../pages/integrations/IntegrationsPage.jsx'));
 const AIAssistantPage = lazy(() => import('../pages/ai/AIAssistantPage.jsx'));
 const ReportsPage = lazy(() => import('../pages/reports/ReportsPage.jsx'));
@@ -98,7 +97,8 @@ export default function AppRouter() {
           <Route path="websites" element={<WebsitesPage />} />
           <Route path="websites/:websiteId" element={<WebsiteDetailPage />} />
           <Route path="members" element={<MembersPage />} />
-          <Route path="settings/roles" element={<RolesPage />} />
+          {/* Roles were replaced by Super Admin / Member with per-member access */}
+          <Route path="settings/roles" element={<Navigate to="/members" replace />} />
           <Route path="settings/integrations" element={<IntegrationsPage />} />
           <Route path="integrations" element={<Navigate to="/settings/integrations" replace />} />
           <Route path="ai-assistant" element={<AIAssistantPage />} />

@@ -16,13 +16,11 @@ import {
   useGetInvitationsQuery,
   useResendInvitationMutation,
   useRevokeInvitationMutation,
-  useUpdateMemberMutation,
   useRemoveMemberMutation,
   useSendCredentialsMutation,
 } from '../../features/members/membersApi.js';
 import CreateAccountsModal from '../../features/members/components/CreateAccountsModal.jsx';
 import MemberAccessModal from '../../features/members/components/MemberAccessModal.jsx';
-import { useGetRolesQuery } from '../../features/roles/rolesApi.js';
 import { useGetEmailConfigQuery } from '../../features/integrations/emailApi.js';
 import EmailSmtpModal from '../../features/integrations/components/EmailSmtpModal.jsx';
 import Modal from '../../components/common/Modal.jsx';
@@ -51,7 +49,6 @@ import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 
 const inviteSchema = z.object({
   email: z.string().trim().email('Invalid email address'),
-  roleId: z.string().uuid('Please select a role'),
 });
 
 export default function MembersPage() {
@@ -85,9 +82,6 @@ export default function MembersPage() {
     skip: !workspace?.id,
   });
 
-  const { data: rolesData } = useGetRolesQuery(workspace?.id, {
-    skip: !workspace?.id,
-  });
 
   const { data: emailConfigData } = useGetEmailConfigQuery(workspace?.id, {
     skip: !workspace?.id,
@@ -97,7 +91,6 @@ export default function MembersPage() {
   const [inviteMember, { isLoading: isInviting }] = useInviteMemberMutation();
   const [resendInvitation, { isLoading: isResending }] = useResendInvitationMutation();
   const [revokeInvitation] = useRevokeInvitationMutation();
-  const [updateMember] = useUpdateMemberMutation();
   const [removeMember] = useRemoveMemberMutation();
   const [sendCredentials] = useSendCredentialsMutation();
 
@@ -150,18 +143,6 @@ export default function MembersPage() {
     }
   };
 
-  const handleRoleChange = async (memberId, newRoleId) => {
-    try {
-      await updateMember({
-        workspaceId: workspace.id,
-        memberId,
-        roleId: newRoleId,
-      }).unwrap();
-    } catch (err) {
-      console.error('Role update error:', err);
-    }
-  };
-
   // Email a fresh temporary password and the sign-in link to a member
   const handleSendCredentials = async (m) => {
     const replacing = !m.awaitingFirstLogin;
@@ -203,7 +184,6 @@ export default function MembersPage() {
 
   const members = membersData?.data || [];
   const invitations = invitationsData?.data || [];
-  const roles = rolesData?.data || [];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -212,7 +192,7 @@ export default function MembersPage() {
         <div>
           <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Team Members</h1>
           <p className="text-sm text-surface-500 mt-1">
-            Add team accounts with generated passwords, email their sign-in details, and set what each role can access.
+            Add team accounts with generated passwords, email their sign-in details, and choose the clients and pages each member can see.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -335,7 +315,7 @@ export default function MembersPage() {
               <tr>
                 <th>Member</th>
                 <th>Email</th>
-                <th>Role</th>
+                <th>Type</th>
                 <th>Access</th>
                 <th>Status</th>
                 <th>Joined</th>
@@ -364,24 +344,10 @@ export default function MembersPage() {
                     </td>
                     <td className="text-surface-600 text-xs">{m.email}</td>
                     <td>
-                      {permissions.includes('members.update') && !m.isOwner ? (
-                        <select
-                          className="input py-1 text-xs w-36"
-                          value={m.role.id}
-                          onChange={(e) => handleRoleChange(m.id, e.target.value)}
-                        >
-                          {roles.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name}
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-surface-700">
-                          <Shield className="w-3 h-3 text-brand-600" />
-                          {m.role.name}
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold ${m.role.slug === 'super_admin' ? 'bg-brand-50 text-brand-700' : 'bg-surface-100 text-surface-600'}`}>
+                          {m.role.slug === 'super_admin' ? <Shield className="w-3 h-3" /> : null}
+                          {m.role.slug === 'super_admin' ? 'Super Admin' : 'Member'}
                         </span>
-                      )}
                     </td>
                     <td className="text-xs text-surface-600 whitespace-nowrap">
                       {m.isOwner ? (
@@ -457,7 +423,7 @@ export default function MembersPage() {
             <thead>
               <tr>
                 <th>Invited Email</th>
-                <th>Role</th>
+                <th>Type</th>
                 <th>Invited By</th>
                 <th>Expires</th>
                 <th className="text-right">Actions</th>
@@ -468,7 +434,7 @@ export default function MembersPage() {
                 <tr key={inv.id}>
                   <td className="font-medium text-surface-900">{inv.email}</td>
                   <td>
-                    <span className="text-xs text-surface-700 font-medium">{inv.role.name}</span>
+                    <span className="text-xs text-surface-700 font-medium">{inv.role.slug === 'super_admin' ? 'Super Admin' : 'Member'}</span>
                   </td>
                   <td className="text-xs text-surface-500">{inv.invitedBy?.name || 'Admin'}</td>
                   <td className="text-xs text-surface-400">
@@ -584,18 +550,10 @@ export default function MembersPage() {
               {errors.email && <p className="field-error">{errors.email.message}</p>}
             </div>
 
-            <div>
-              <label className="label">Assigned Role *</label>
-              <select className={`input ${errors.roleId ? 'input-error' : ''}`} {...register('roleId')}>
-                <option value="">Select an access role…</option>
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} — {r.description}
-                  </option>
-                ))}
-              </select>
-              {errors.roleId && <p className="field-error">{errors.roleId.message}</p>}
-            </div>
+            <p className="text-xs text-surface-500">
+              They join as a Member with no clients assigned. Use <strong>Access</strong> on their row afterwards to choose
+              their clients and pages.
+            </p>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-surface-100">
               <button type="button" onClick={() => setIsInviteOpen(false)} className="btn-secondary">
@@ -626,7 +584,6 @@ export default function MembersPage() {
         isOpen={isCreateOpen}
         onClose={() => setIsCreateOpen(false)}
         workspaceId={workspace?.id}
-        roles={roles}
         emailConfigured={Boolean(emailConfig?.configured)}
       />
 

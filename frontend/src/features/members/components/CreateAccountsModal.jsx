@@ -2,17 +2,18 @@
 // Create several team accounts at once. Each gets a generated temporary password,
 // optionally emailed right away; the person sets their own password at first login.
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Modal from '../../../components/common/Modal.jsx';
 import { useCreateAccountsMutation, useSendCredentialsMutation } from '../membersApi.js';
 import { useGetClientsQuery } from '../../clients/clientsApi.js';
 import AccessPicker from './AccessPicker.jsx';
 import {
-  Plus, Trash2, Copy, Check, Eye, EyeOff, Send, CheckCircle2, AlertTriangle, AlertCircle, KeyRound, ChevronDown, ChevronRight,
+  Plus, Trash2, Copy, Check, Eye, EyeOff, Send, CheckCircle2, AlertTriangle, AlertCircle, KeyRound,
 } from 'lucide-react';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const blankRow = (roleId = '') => ({ key: Math.random().toString(36).slice(2), name: '', email: '', roleId });
+const blankRow = () => ({ key: Math.random().toString(36).slice(2), name: '', email: '' });
+const DEFAULT_ACCESS = { clientIds: [], allowedPages: ['overview'] };
 
 function CopyButton({ text, label = 'Copy' }) {
   const [done, setDone] = useState(false);
@@ -51,35 +52,28 @@ function DeliveryBadge({ delivery }) {
   );
 }
 
-export default function CreateAccountsModal({ isOpen, onClose, workspaceId, roles, emailConfigured }) {
-  const defaultRole = roles.find((r) => r.slug === 'viewer')?.id || '';
-  const [rows, setRows] = useState(() => [blankRow(defaultRole)]);
+export default function CreateAccountsModal({ isOpen, onClose, workspaceId, emailConfigured }) {
+  const [rows, setRows] = useState(() => [blankRow()]);
   const [sendNow, setSendNow] = useState(true);
   const [formError, setFormError] = useState('');
   const [results, setResults] = useState(null); // server results, with updated passwords after re-sends
   const [revealed, setRevealed] = useState({});
   const [sendingFor, setSendingFor] = useState(null);
-  const [showAccess, setShowAccess] = useState(false);
-  const [access, setAccess] = useState({ clientIds: [], allowedPages: null });
+  const [access, setAccess] = useState(DEFAULT_ACCESS);
   const { data: clientsData } = useGetClientsQuery({ workspaceId, limit: 100 }, { skip: !workspaceId || !isOpen });
   const clientOptions = (clientsData?.data || []).map((c) => ({ id: c.id, name: c.name, websites: c.websiteCount ?? c._count?.websites }));
 
-  // Roles load after the page: give rows without a role the default (Viewer)
-  useEffect(() => {
-    if (defaultRole) setRows((rs) => rs.map((r) => (r.roleId ? r : { ...r, roleId: defaultRole })));
-  }, [defaultRole, isOpen]);
 
   const [createAccounts, { isLoading }] = useCreateAccountsMutation();
   const [sendCredentials] = useSendCredentialsMutation();
 
   const reset = () => {
-    setRows([blankRow(defaultRole)]);
+    setRows([blankRow()]);
     setSendNow(true);
     setFormError('');
     setResults(null);
     setRevealed({});
-    setShowAccess(false);
-    setAccess({ clientIds: [], allowedPages: null });
+    setAccess(DEFAULT_ACCESS);
   };
   const close = () => {
     reset();
@@ -98,7 +92,7 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
         const parts = line.split(/[,\t;]/).map((p) => p.trim()).filter(Boolean);
         const email = parts.find((p) => EMAIL_RE.test(p)) || '';
         const name = parts.find((p) => p !== email) || (email ? email.split('@')[0].replace(/[._-]+/g, ' ') : '');
-        return { ...blankRow(rows[0]?.roleId || defaultRole), name, email };
+        return { ...blankRow(), name, email };
       })
       .filter((r) => r.email);
     if (parsed.length) {
@@ -114,11 +108,11 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
       const n = i + 1;
       if (r.name.trim().length < 2) return `Row ${n}: enter a name`;
       if (!EMAIL_RE.test(r.email.trim())) return `Row ${n}: enter a valid email`;
-      if (!r.roleId) return `Row ${n}: choose a role`;
       const e = r.email.trim().toLowerCase();
       if (seen.has(e)) return `Row ${n}: ${e} is listed twice`;
       seen.add(e);
     }
+    if (Array.isArray(access.allowedPages) && access.allowedPages.length === 0) return 'Choose at least one page they can open';
     return '';
   };
 
@@ -133,7 +127,7 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
         sendCredentials: sendNow && emailConfigured,
         clientIds: access.clientIds,
         allowedPages: access.allowedPages,
-        accounts: rows.map((r) => ({ name: r.name.trim(), email: r.email.trim().toLowerCase(), roleId: r.roleId })),
+        accounts: rows.map((r) => ({ name: r.name.trim(), email: r.email.trim().toLowerCase(), })),
       }).unwrap();
       setResults(res.data.results);
     } catch (err) {
@@ -195,7 +189,6 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
               <thead>
                 <tr>
                   <th>Person</th>
-                  <th>Role</th>
                   <th>Temporary password</th>
                   <th>Email</th>
                   <th className="text-right">Action</th>
@@ -208,7 +201,6 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
                       <div className="font-medium text-surface-900">{r.name}</div>
                       <div className="text-2xs text-surface-500">{r.email}</div>
                     </td>
-                    <td className="text-xs">{r.role?.name}</td>
                     <td>
                       <div className="flex items-center gap-1">
                         <code className="font-mono text-xs bg-surface-100 px-2 py-1 rounded">
@@ -266,7 +258,7 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
         <form onSubmit={submit} className="space-y-4">
           <p className="text-xs text-surface-500">
             A secure temporary password is generated for each person. They must choose their own password the first time they sign
-            in. What each person can see and do depends on their role. Tip: paste a list of <code>Name, email</code> lines into any
+            in. Each person is a Member: they only see the clients and pages you tick below. Tip: paste a list of <code>Name, email</code> lines into any
             email box to fill many rows at once.
           </p>
 
@@ -278,14 +270,13 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
           )}
 
           <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-1">
-            <div className="grid grid-cols-[1fr_1.3fr_1fr_auto] gap-2 text-2xs font-semibold uppercase tracking-wide text-surface-500 px-1">
+            <div className="grid grid-cols-[1fr_1.3fr_auto] gap-2 text-2xs font-semibold uppercase tracking-wide text-surface-500 px-1">
               <span>Full name</span>
               <span>Email</span>
-              <span>Role</span>
               <span className="w-8" />
             </div>
             {rows.map((r) => (
-              <div key={r.key} className="grid grid-cols-[1fr_1.3fr_1fr_auto] gap-2 items-center">
+              <div key={r.key} className="grid grid-cols-[1fr_1.3fr_auto] gap-2 items-center">
                 <input className="input" placeholder="Jane Doe" value={r.name} onChange={(e) => update(r.key, 'name', e.target.value)} />
                 <input
                   className="input"
@@ -298,14 +289,6 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
                     if (/\n/.test(text.trim()) && handlePaste(text)) e.preventDefault();
                   }}
                 />
-                <select className="input" value={r.roleId} onChange={(e) => update(r.key, 'roleId', e.target.value)}>
-                  <option value="">Choose a role…</option>
-                  {roles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.name}
-                    </option>
-                  ))}
-                </select>
                 <button
                   type="button"
                   className="p-1.5 text-surface-400 hover:text-danger-600 rounded disabled:opacity-30"
@@ -319,26 +302,15 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
             ))}
           </div>
 
-          <div className="border border-surface-200 rounded-lg">
-            <button
-              type="button"
-              className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold text-surface-700"
-              onClick={() => setShowAccess((v) => !v)}
-            >
-              <span className="flex items-center gap-1.5">
-                {showAccess ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                Clients &amp; pages for these accounts
-              </span>
-              <span className="font-normal text-surface-500">
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-semibold text-surface-700">What these accounts can access</span>
+              <span className="text-2xs text-surface-500">
                 {access.clientIds.length} client{access.clientIds.length === 1 ? '' : 's'} ·{' '}
-                {access.allowedPages === null ? 'all pages' : `${access.allowedPages.length} pages`}
+                {access.allowedPages === null ? 'all pages' : `${access.allowedPages.length} page${access.allowedPages.length === 1 ? '' : 's'}`}
               </span>
-            </button>
-            {showAccess && (
-              <div className="p-3 border-t border-surface-100">
-                <AccessPicker clients={clientOptions} value={access} onChange={setAccess} />
-              </div>
-            )}
+            </div>
+            <AccessPicker clients={clientOptions} value={access} onChange={setAccess} />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -346,7 +318,7 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, role
               type="button"
               className="btn-secondary btn-sm"
               disabled={rows.length >= 50}
-              onClick={() => setRows((rs) => [...rs, blankRow(rs[rs.length - 1]?.roleId || defaultRole)])}
+              onClick={() => setRows((rs) => [...rs, blankRow()])}
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add another</span>

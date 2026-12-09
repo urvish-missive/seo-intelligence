@@ -15,11 +15,18 @@ import {
   AppError,
 } from '../../middleware/errorHandler.js';
 import { emailService } from '../email/email.service.js';
-import { APP_PAGES, parseAllowedPages, serializeAllowedPages } from './pageAccess.js';
+import { APP_PAGES, parseAllowedPages, serializeAllowedPages, MEMBER_ROLE_SLUG } from './pageAccess.js';
 
 const isSuperAdmin = (roleSlug) => roleSlug === 'super_admin' || roleSlug === 'SUPER_ADMIN';
 // These roles see every client in the workspace, so client assignment doesn't limit them
-const SEES_ALL_CLIENTS = ['super_admin', 'admin', 'SUPER_ADMIN', 'ADMIN'];
+const SEES_ALL_CLIENTS = ['super_admin', 'SUPER_ADMIN'];
+
+// Every account that isn't a Super Admin uses the Member role
+async function getMemberRole() {
+  const role = await prisma.role.findFirst({ where: { slug: MEMBER_ROLE_SLUG, workspaceId: null } });
+  if (!role) throw new AppError('The Member role is missing. Restart the server to create it.', 500);
+  return role;
+}
 
 export class MemberService {
   /**
@@ -119,13 +126,10 @@ export class MemberService {
    * Invite a new user to the workspace
    */
   async inviteMember(workspaceId, invitedById, currentUserRole, { email, roleId }) {
-    // 1. Verify role exists in workspace or is system role
-    const role = await prisma.role.findFirst({
-      where: {
-        id: roleId,
-        OR: [{ workspaceId }, { workspaceId: null }],
-      },
-    });
+    // 1. Invited people join as Members unless a role is given
+    const role = roleId
+      ? await prisma.role.findFirst({ where: { id: roleId, OR: [{ workspaceId }, { workspaceId: null }] } })
+      : await getMemberRole();
 
     if (!role) throw new NotFoundError('Role');
 
@@ -174,7 +178,7 @@ export class MemberService {
       data: {
         workspaceId,
         email,
-        roleId,
+        roleId: role.id,
         invitedById,
         tokenHash,
         expiresAt,
@@ -509,9 +513,10 @@ export class MemberService {
       : [];
     const pagesValue = serializeAllowedPages(allowedPages);
 
-    for (const { name, email, roleId } of accounts) {
+    const memberRole = await getMemberRole();
+    for (const { name, email } of accounts) {
       try {
-        const role = await this._resolveAssignableRole(workspaceId, roleId, currentUserRole);
+        const role = memberRole;
 
         const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
         if (existing) {

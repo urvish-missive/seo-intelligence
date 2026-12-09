@@ -22,3 +22,39 @@ export function serializeAllowedPages(list) {
   const clean = [...new Set(list)].filter((p) => APP_PAGES.includes(p));
   return clean.length === APP_PAGES.length ? null : JSON.stringify(clean);
 }
+
+// ── Account types: Super Admin, or Member (access = assigned clients + allowed pages) ──
+
+export const MEMBER_ROLE_SLUG = 'member';
+
+// Everything a Member could ever need; trimmed to their allowed pages at sign-in
+export const MEMBER_PERMISSIONS = [
+  'workspace.view', 'clients.view', 'websites.view', 'seo.view', 'seo.analyse',
+  'reports.view', 'reports.create', 'reports.export', 'reports.schedule',
+  'ai.chat', 'ai.analyse', 'integrations.view', 'integrations.sync', 'members.view',
+];
+
+const DATA = ['workspace.view', 'clients.view', 'websites.view', 'seo.view', 'seo.analyse'];
+const PAGE_PERMISSIONS = {
+  overview: DATA,
+  charts: DATA,
+  insights: DATA,
+  tracker: DATA,
+  clients: DATA,
+  websites: DATA,
+  reports: [...DATA, 'reports.view', 'reports.create', 'reports.export', 'reports.schedule'],
+  'ai-assistant': [...DATA, 'ai.chat', 'ai.analyse'],
+  integrations: ['workspace.view', 'clients.view', 'websites.view', 'integrations.view', 'integrations.sync'],
+  members: ['workspace.view', 'members.view'],
+};
+
+export const isSuperAdminSlug = (slug) => slug === 'super_admin' || slug === 'SUPER_ADMIN';
+
+// A member's real permissions: what their role grants, limited to what their pages need.
+// Super Admins keep everything.
+export function effectivePermissions(rolePermissions, allowedPages, roleSlug) {
+  if (isSuperAdminSlug(roleSlug) || !Array.isArray(allowedPages)) return rolePermissions;
+  const allowed = new Set(['workspace.view']);
+  for (const page of allowedPages) for (const p of PAGE_PERMISSIONS[page] || []) allowed.add(p);
+  return rolePermissions.filter((p) => allowed.has(p));
+}

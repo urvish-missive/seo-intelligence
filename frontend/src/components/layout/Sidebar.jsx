@@ -6,7 +6,6 @@ import {
   Building2,
   Globe,
   Users,
-  ShieldCheck,
   BarChart3,
   BarChart4,
   Lightbulb,
@@ -23,7 +22,6 @@ import { canOpenPage, pageKeyForPath } from '../../features/auth/pageAccess.js';
 
 export default function Sidebar({ isOpen = false, onClose }) {
   const currentRole = useSelector(selectCurrentRole);
-  const isSuperOrAdmin = ['super_admin', 'admin'].includes(currentRole?.slug);
   const allowedPages = useSelector(selectAllowedPages);
 
   const mainNavigation = [
@@ -37,9 +35,6 @@ export default function Sidebar({ isOpen = false, onClose }) {
     { name: 'Reports', href: '/reports', icon: FileText },
     { name: 'Integrations', href: '/settings/integrations', icon: Plug },
     { name: 'Team Members', href: '/members', icon: Users },
-    ...(isSuperOrAdmin ? [
-      { name: 'Roles & RBAC', href: '/settings/roles', icon: ShieldCheck },
-    ] : []),
   ].filter((item) => canOpenPage(allowedPages, pageKeyForPath(item.href)));
 
   const comingPhasesNav = [

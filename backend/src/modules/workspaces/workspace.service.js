@@ -1,7 +1,7 @@
 // backend/src/modules/workspaces/workspace.service.js
 // Workspace service — creation, listing, updating, statistics, switching.
 
-import { parseAllowedPages } from '../members/pageAccess.js';
+import { parseAllowedPages, effectivePermissions } from '../members/pageAccess.js';
 import prisma from '../../config/database.js';
 import { NotFoundError, ForbiddenError, ConflictError } from '../../middleware/errorHandler.js';
 import { signAccessToken } from '../auth/auth.utils.js';
@@ -266,7 +266,11 @@ export class WorkspaceService {
       throw new ForbiddenError('You are not an active member of this workspace');
     }
 
-    const permissions = membership.role.permissions.map(rp => rp.permission.key);
+    const permissions = effectivePermissions(
+      membership.role.permissions.map(rp => rp.permission.key),
+      parseAllowedPages(membership.allowedPages),
+      membership.role.slug
+    );
 
     const accessToken = signAccessToken({
       userId,

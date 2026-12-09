@@ -3,7 +3,8 @@ import { z } from 'zod';
 
 export const inviteMemberSchema = z.object({
   email: z.string().trim().email('Invalid email address').toLowerCase(),
-  roleId: z.string().uuid('Invalid role ID'),
+  // Optional: people join as Members by default
+  roleId: z.string().uuid('Invalid role ID').optional(),
 });
 
 export const updateMemberRoleSchema = z.object({
@@ -31,7 +32,6 @@ export const createAccountsSchema = z
         z.object({
           name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100),
           email: z.string().trim().email('Invalid email address').toLowerCase(),
-          roleId: z.string().uuid('Choose a role'),
         })
       )
       .min(1, 'Add at least one account')
@@ -41,6 +41,7 @@ export const createAccountsSchema = z
     clientIds: z.array(z.string().uuid()).max(500).optional(),
     allowedPages: z
       .array(z.enum(['overview', 'charts', 'insights', 'tracker', 'clients', 'websites', 'ai-assistant', 'reports', 'integrations', 'members']))
+      .min(1, 'Choose at least one page')
       .nullable()
       .optional(),
   })

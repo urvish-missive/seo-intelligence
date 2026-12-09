@@ -45,7 +45,7 @@ export default function AccessPicker({ clients, value, onChange, seesAllClients 
         {seesAllClients && (
           <p className="mx-3 mt-2 p-2 rounded bg-sky-50 text-sky-800 text-2xs flex gap-1.5">
             <Info className="w-3.5 h-3.5 flex-shrink-0" />
-            This role sees every client, so assignments only matter if you change them to a non-admin role.
+            Super Admins always see every client.
           </p>
         )}
         {clients.length > 6 && (
@@ -90,7 +90,7 @@ export default function AccessPicker({ clients, value, onChange, seesAllClients 
           ))}
         </div>
         <p className="px-3 pb-3 text-2xs text-surface-400">
-          Pages also depend on the role: a page is only usable if the role has permission for it.
+          Only the ticked pages appear in their menu; the server blocks the rest.
         </p>
       </div>
     </div>
