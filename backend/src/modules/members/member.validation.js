@@ -1,5 +1,6 @@
 // backend/src/modules/members/member.validation.js
 import { z } from 'zod';
+import { APP_PAGES } from './pageAccess.js';
 
 export const inviteMemberSchema = z.object({
   email: z.string().trim().email('Invalid email address').toLowerCase(),
@@ -40,7 +41,7 @@ export const createAccountsSchema = z
     // Optional access for every account in this batch
     clientIds: z.array(z.string().uuid()).max(500).optional(),
     allowedPages: z
-      .array(z.enum(['overview', 'charts', 'insights', 'tracker', 'clients', 'websites', 'ai-assistant', 'reports', 'integrations', 'members']))
+      .array(z.enum(APP_PAGES))
       .min(1, 'Choose at least one page')
       .nullable()
       .optional(),
@@ -50,7 +51,7 @@ export const createAccountsSchema = z
     path: ['accounts'],
   });
 
-const pageKeys = z.enum(['overview', 'charts', 'insights', 'tracker', 'clients', 'websites', 'ai-assistant', 'reports', 'integrations', 'members']);
+const pageKeys = z.enum(APP_PAGES);
 
 // Which clients a member is assigned to and which pages they may open (null = all pages)
 export const memberAccessSchema = z.object({

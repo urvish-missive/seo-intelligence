@@ -518,7 +518,7 @@ export default function ContentTrackerPage() {
         <div className="space-y-3">
           {d.pageLimited && (
             <div className="p-3 rounded-lg bg-brand-50 border border-brand-100 text-sm text-brand-800">
-              You have access to {d.pages.length} selected page{d.pages.length === 1 ? '' : 's'} of {website?.domain}. Only their numbers are shown.
+              You have access to {d.pages.length} selected page{d.pages.length === 1 ? '' : 's'} of {website?.domain}. Only their numbers are shown. See them together in Selected Pages.
             </div>
           )}
           {!d.gscConnected && (

@@ -24,6 +24,7 @@ import bingRoutes from './modules/integrations/bing/bing.routes.js';
 import gscAiRoutes from './modules/integrations/gsc/gscAi.routes.js';
 import trackerRoutes from './modules/tracker/tracker.routes.js';
 import notificationRoutes from './modules/notifications/notification.routes.js';
+import pagesReportRoutes from './modules/pages/pagesReport.routes.js';
 import { memberWebsiteScope, memberWebsiteFromRequest } from './middleware/memberScope.js';
 import emailRoutes from './modules/email/email.routes.js';
 import analyticsRoutes from './modules/analytics/analytics.routes.js';
@@ -115,6 +116,7 @@ export function createApp() {
   app.use('/api/v1', gscAiRoutes);
   app.use('/api/v1', trackerRoutes);
   app.use('/api/v1', notificationRoutes);
+  app.use('/api/v1', pagesReportRoutes);
   app.use('/api/v1', emailRoutes);
   app.use('/api/v1', analyticsRoutes);
   app.use('/api/v1', syncRoutes);

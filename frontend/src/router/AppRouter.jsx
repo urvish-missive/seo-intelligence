@@ -27,6 +27,7 @@ const ReportsPage = lazy(() => import('../pages/reports/ReportsPage.jsx'));
 const ChartsPage = lazy(() => import('../pages/charts/ChartsPage.jsx'));
 const InsightsPage = lazy(() => import('../pages/insights/InsightsPage.jsx'));
 const ContentTrackerPage = lazy(() => import('../pages/tracker/ContentTrackerPage.jsx'));
+const SelectedPagesPage = lazy(() => import('../pages/selectedPages/SelectedPagesPage.jsx'));
 
 function ProtectedRoute({ children }) {
   const isAuthenticated = useSelector(selectIsAuthenticated);
@@ -107,6 +108,7 @@ export default function AppRouter() {
           <Route path="charts" element={<ChartsPage />} />
           <Route path="insights" element={<InsightsPage />} />
           <Route path="tracker" element={<ContentTrackerPage />} />
+          <Route path="selected-pages" element={<SelectedPagesPage />} />
         </Route>
 
         {/* Fallback */}

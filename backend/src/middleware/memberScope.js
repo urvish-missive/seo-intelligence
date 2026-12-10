@@ -10,7 +10,7 @@ import { isSuperAdminSlug, parseAllowedUrls } from '../modules/members/pageAcces
 
 class PageRestrictedError extends ForbiddenError {
   constructor() {
-    super('You have access to specific pages of this website only. Open Content tracker to see them.');
+    super('You have access to specific pages of this website only. Open Selected Pages or Content tracker to see them.');
     this.code = 'PAGE_RESTRICTED';
     this.errors = { code: 'PAGE_RESTRICTED' };
   }
@@ -42,6 +42,8 @@ const PAGE_LIMITED_ROUTES = [
   { method: 'GET', re: /^\/tracker\/?$/ },
   { method: 'GET', re: /^\/tracker\/export\.xlsx$/ },
   { method: 'POST', re: /^\/tracker\/export\.xlsx$/ },
+  { method: 'GET', re: /^\/selected-pages\/pages\/?$/ },
+  { method: 'POST', re: /^\/selected-pages\/?$/ },
 ];
 
 /**
