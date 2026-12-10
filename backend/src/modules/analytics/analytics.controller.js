@@ -18,6 +18,7 @@ async function readableWebsiteIds(req, workspaceId) {
 }
 const keepReadable = (ids, readable) => (readable ? ids.filter((id) => readable.includes(id)) : ids);
 import { monthlyChartService, getChartCatalogue } from './monthlyChart.service.js';
+import { monthDetailService } from './monthDetail.service.js';
 import { insightsService } from './insights.service.js';
 import { insightsSummaryService } from './insightsSummary.service.js';
 
@@ -252,6 +253,17 @@ export class AnalyticsController {
   getChartCatalogue(req, res, next) {
     try {
       res.json({ success: true, data: getChartCatalogue() });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  async getMonthDetail(req, res, next) {
+    try {
+      const { workspaceId, websiteId } = req.params;
+      const { month, source, metric, segment, segmentValue, traffic } = req.query;
+      const data = await monthDetailService.getMonthDetail(workspaceId, websiteId, { month, source, metric, segment, segmentValue, traffic });
+      res.json({ success: true, data });
     } catch (err) {
       next(err);
     }

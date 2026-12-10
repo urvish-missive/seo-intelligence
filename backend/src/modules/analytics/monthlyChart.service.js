@@ -21,7 +21,7 @@ import { clarityCsvService } from '../integrations/clarity/clarityCsv.service.js
 // agg: 'sum' adds daily values; 'weighted' averages them weighted by `weight`;
 // 'ratio' divides two summed fields. `users: true` marks unique-user metrics.
 
-const SOURCES = {
+export const SOURCES = {
   ga4: {
     label: 'Google Analytics 4',
     segments: {

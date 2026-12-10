@@ -358,6 +358,12 @@ export const analyticsApi = baseApi.injectEndpoints({
         })}`,
       providesTags: ['WebsiteAnalytics'],
     }),
+    // Monthly Charts drill-down for one month
+    getMonthDetail: builder.query({
+      query: ({ workspaceId, websiteId, month, source, metric, segment, segmentValue, traffic }) =>
+        `/workspaces/${workspaceId}/websites/${websiteId}/analytics/charts/month-detail${buildQs({ month, source, metric, segment, segmentValue, traffic })}`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
   }),
   overrideExisting: false,
 });
@@ -377,6 +383,7 @@ export const {
   useGetClaritySummaryQuery,
   useGetChartCatalogueQuery,
   useGetMonthlyChartQuery,
+  useGetMonthDetailQuery,
   useGetInsightsQuery,
   useGetInsightsPageMonthlyQuery,
   useGetInsightsSummaryQuery,

@@ -21,6 +21,7 @@ import {
 import { BarChart4, Info, AlertTriangle, ArrowUpRight, ArrowDownRight, Minus, Download, Loader2, Upload, Plus, X } from 'lucide-react';
 import ClarityCsvImportModal from '../../features/integrations/components/ClarityCsvImportModal.jsx';
 import GscAiImportModal from '../../features/integrations/components/GscAiImportModal.jsx';
+import MonthDetailModal from '../../features/analytics/components/MonthDetailModal.jsx';
 import { useGetGscAiStatusQuery } from '../../features/analytics/analyticsApi.js';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
@@ -254,6 +255,7 @@ export default function ChartsPage() {
   const [preset, setPreset] = useState(saved.preset || '12m');
   const [clarityImportOpen, setClarityImportOpen] = useState(false);
   const [gscAiImportOpen, setGscAiImportOpen] = useState(false);
+  const [detailMonth, setDetailMonth] = useState(null);
   // Compare mode: 2–3 series, each with the same filters as Single source
   const [compareSeries, setCompareSeries] = useState(() =>
     Array.isArray(saved.compareSeries) && saved.compareSeries.length >= 2 ? saved.compareSeries.slice(0, MAX_SERIES) : DEFAULT_COMPARE
@@ -458,6 +460,16 @@ export default function ChartsPage() {
 
   const unit = mode === 'single' ? chart?.meta?.unit : null;
   const color = SOURCE_COLORS[source];
+
+  const detailQuery = (() => {
+    if (mode === 'single') return { source, metric, segment, segmentValue: segment !== 'none' ? segmentValue : undefined, traffic: trafficActive ? traffic : undefined };
+    const a = compareSeries[0] || {};
+    return { source: a.source, metric: a.metric, segment: a.segment, segmentValue: a.segment !== 'none' ? a.segmentValue : undefined, traffic: seriesArgs(0).traffic };
+  })();
+  const openMonth = (e) => {
+    const m = e?.activePayload?.[0]?.payload?.month;
+    if (m) setDetailMonth(m);
+  };
 
   const exportCsv = () => {
     if (!chart) return;
@@ -953,7 +965,7 @@ export default function ChartsPage() {
         ) : (
           <div className="h-[360px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chart.rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap="20%">
+              <BarChart data={chart.rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap="20%" onClick={openMonth} style={{ cursor: 'pointer' }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                 <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={{ stroke: '#e2e8f0' }} />
                 <YAxis
@@ -1021,10 +1033,11 @@ export default function ChartsPage() {
           </div>
         )}
         </div>
+        {hasData && !chart.rows.some((r) => r.partial) && <p className="text-2xs text-surface-500 mt-2">Click any bar (or table row) for that month in detail.</p>}
         {hasData && chart.rows.some((r) => r.partial) && (
           <p className="flex items-center gap-1.5 text-2xs text-surface-500 mt-2">
             <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: mode === 'single' ? color : SERIES_COLORS[0], opacity: 0.45 }} />
-            Lighter bar = incomplete month, e.g. the current month so far or a month with sync gaps. Not loading.
+            Click any bar for that month in detail. Lighter bar = incomplete month, e.g. the current month so far or a month with sync gaps. Not loading.
           </p>
         )}
       </div>
@@ -1064,7 +1077,7 @@ export default function ChartsPage() {
             <tbody className="divide-y divide-surface-100">
               {[...chart.rows].reverse().map((r) =>
                 mode === 'single' ? (
-                  <tr key={r.month} className="hover:bg-surface-50/60">
+                  <tr key={r.month} className="hover:bg-brand-50/40 cursor-pointer" onClick={() => setDetailMonth(r.month)} title="Open this month in detail">
                     <td className="px-5 py-2.5 text-surface-800">
                       {r.fullLabel}
                       {r.partial && <span className="badge-yellow ml-2">Partial</span>}
@@ -1083,7 +1096,7 @@ export default function ChartsPage() {
                     </td>
                   </tr>
                 ) : (
-                  <tr key={r.month} className="hover:bg-surface-50/60">
+                  <tr key={r.month} className="hover:bg-brand-50/40 cursor-pointer" onClick={() => setDetailMonth(r.month)} title="Open this month in detail">
                     <td className="px-5 py-2.5 text-surface-800">{r.fullLabel}</td>
                     {chart.meta.series.map((s) => (
                       <td key={s.key} className="px-5 py-2.5 text-right tabular-nums">
@@ -1112,6 +1125,16 @@ export default function ChartsPage() {
         </div>
       )}
       </div>
+      <MonthDetailModal
+        open={!!detailMonth}
+        onClose={() => setDetailMonth(null)}
+        workspaceId={workspaceId}
+        websiteId={websiteId}
+        month={detailMonth}
+        onMonthChange={setDetailMonth}
+        query={detailQuery}
+        color={mode === 'single' ? color : SERIES_COLORS[0]}
+      />
     </div>
   );
 }

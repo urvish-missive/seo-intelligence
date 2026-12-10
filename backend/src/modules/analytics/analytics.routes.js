@@ -115,6 +115,13 @@ router.get(
   (req, res, next) => analyticsController.getMonthlyChart(req, res, next)
 );
 
+// Monthly Charts drill-down: one month in detail (?month=YYYY-MM&source&metric&segment&segmentValue&traffic)
+router.get(
+  '/workspaces/:workspaceId/websites/:websiteId/analytics/charts/month-detail',
+  requirePermission('websites.view'),
+  (req, res, next) => analyticsController.getMonthDetail(req, res, next)
+);
+
 // Insights page sections (each loads on its own)
 for (const [path, handler] of [
   ['visitors', 'getInsightsVisitors'],
