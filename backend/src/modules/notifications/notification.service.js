@@ -7,6 +7,8 @@ import prisma from '../../config/database.js';
 import logger from '../../utils/logger.js';
 import { emailService, escapeHtml } from '../email/email.service.js';
 import { NotFoundError, AppError } from '../../middleware/errorHandler.js';
+import { ollamaService } from '../ai/services/ollama.service.js';
+import { aiChatService } from '../ai/services/ai-chat.service.js';
 
 export const ALERT_TYPES = ['country', 'traffic', 'ranking', 'sync'];
 const SEND_HOUR = 9; // reports go out from 09:00 in the client's time zone
@@ -148,16 +150,11 @@ async function topPages(websiteId, [from, to]) {
 }
 
 // ── Email building ──────────────────────────────────────────────────────────
+// Email clients don't run scripts and many strip SVG, so charts are drawn with
+// table cells (works in Gmail, Outlook and Apple Mail). Layout is full width.
 const n = (v) => (v === null || v === undefined ? '—' : Math.round(v).toLocaleString('en-IN'));
 const pct = (v) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(2)}%`);
 const pos = (v) => (v === null || v === undefined ? '—' : v.toFixed(1));
-function change(cur, prev, lowerIsBetter = false) {
-  if (cur === null || prev === null || cur === undefined || prev === undefined || prev === 0) return '<span style="color:#94a3b8">—</span>';
-  const ch = (cur - prev) / Math.abs(prev);
-  const good = lowerIsBetter ? ch < 0 : ch > 0;
-  const color = Math.abs(ch) < 0.005 ? '#64748b' : good ? '#059669' : '#dc2626';
-  return `<span style="color:${color};font-weight:600">${ch > 0 ? '▲' : ch < 0 ? '▼' : ''} ${Math.abs(ch * 100).toFixed(1)}%</span>`;
-}
 const shortPage = (url) => {
   try {
     return new URL(url).pathname || '/';
@@ -165,76 +162,308 @@ const shortPage = (url) => {
     return url;
   }
 };
-const td = 'padding:7px 10px;border-bottom:1px solid #f1f5f9;font-size:13px;';
-const th = 'padding:7px 10px;border-bottom:1px solid #e2e8f0;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;text-align:left;';
+const td = 'padding:8px 12px;border-bottom:1px solid #f1f5f9;font-size:13px;';
+const th = 'padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;text-align:left;';
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
+const BLUE = '#2563eb';
+const GREEN = '#059669';
+const RED = '#dc2626';
 
+function changeOf(cur, prev) {
+  if (cur === null || prev === null || cur === undefined || prev === undefined || prev === 0) return null;
+  return (cur - prev) / Math.abs(prev);
+}
+function chip(cur, prev, lowerIsBetter = false) {
+  const ch = changeOf(cur, prev);
+  if (ch === null) return '<span style="color:#94a3b8;font-size:12px;">no comparison</span>';
+  if (Math.abs(ch) < 0.005) return '<span style="color:#64748b;font-size:12px;font-weight:600;">no change</span>';
+  const good = lowerIsBetter ? ch < 0 : ch > 0;
+  const bg = good ? '#ecfdf5' : '#fef2f2';
+  const fg = good ? GREEN : RED;
+  return `<span style="display:inline-block;background:${bg};color:${fg};font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;">${ch > 0 ? '▲' : '▼'} ${Math.abs(ch * 100).toFixed(1)}%</span>`;
+}
+
+/** Full-width page wrapper. */
 function shell(title, subtitle, body) {
-  return `<div style="background:#f8fafc;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-  <div style="max-width:680px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;overflow:hidden;">
-    <div style="background:#1d4ed8;padding:18px 24px;color:#fff;">
-      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;opacity:.85;">Missive SEO Intelligence</div>
-      <div style="font-size:19px;font-weight:700;margin-top:4px;">${escapeHtml(title)}</div>
-      <div style="font-size:13px;opacity:.9;margin-top:2px;">${escapeHtml(subtitle)}</div>
-    </div>
-    <div style="padding:20px 24px;color:#1e293b;">${body}</div>
-    <div style="padding:12px 24px;border-top:1px solid #e2e8f0;font-size:11px;color:#94a3b8;">Sent automatically by Missive SEO Intelligence. Change who receives this on the client's page.</div>
-  </div></div>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
+<body style="margin:0;padding:0;background:#f1f5f9;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:#f1f5f9;font-family:${FONT};color:#0f172a;">
+  <tr><td style="padding:0;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:linear-gradient(135deg,#1e3a8a,#2563eb);background-color:#1d4ed8;">
+      <tr><td style="padding:28px 32px;color:#ffffff;">
+        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.12em;opacity:.85;">Missive SEO Intelligence</div>
+        <div style="font-size:26px;font-weight:800;margin-top:6px;line-height:1.25;">${escapeHtml(title)}</div>
+        <div style="font-size:14px;opacity:.9;margin-top:4px;">${escapeHtml(subtitle)}</div>
+      </td></tr>
+    </table>
+  </td></tr>
+  <tr><td style="padding:24px 32px;">${body}</td></tr>
+  <tr><td style="padding:16px 32px 28px;font-size:12px;color:#94a3b8;">Sent automatically by Missive SEO Intelligence. A Super Admin can change who receives this on the client's page, under Email reports &amp; alerts.</td></tr>
+</table></body></html>`;
+}
+const card = (inner, extra = '') => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;${extra}"><tr><td style="padding:20px 22px;">${inner}</td></tr></table>`;
+const heading = (text, sub = '') =>
+  `<div style="font-size:15px;font-weight:700;color:#0f172a;">${text}</div>${sub ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${sub}</div>` : ''}`;
+const gap = (h = 16) => `<div style="height:${h}px;line-height:${h}px;font-size:1px;">&nbsp;</div>`;
+
+/** A row of equal columns (KPI cards, side-by-side charts). */
+function columns(cells, spacing = 12) {
+  const w = Math.floor(100 / cells.length);
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;"><tr>${cells
+    .map((c, i) => `<td width="${w}%" valign="top" style="padding:0 ${i === cells.length - 1 ? 0 : spacing / 2}px 0 ${i === 0 ? 0 : spacing / 2}px;">${c}</td>`)
+    .join('')}</tr></table>`;
+}
+
+function kpi(label, value, cur, prev, lowerIsBetter = false) {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;"><tr><td style="padding:14px 16px;">
+    <div style="font-size:12px;color:#64748b;">${label}</div>
+    <div style="font-size:24px;font-weight:800;color:#0f172a;margin:4px 0 6px;">${value}</div>
+    ${chip(cur, prev, lowerIsBetter)}
+  </td></tr></table>`;
+}
+
+/** Vertical bars, one per day; days inside the report period are dark, earlier ones light. */
+function barChart(title, points, key, color, highlightFrom) {
+  const max = Math.max(1, ...points.map((p) => p[key] || 0));
+  const H = 120;
+  const label = (d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
+  const every = Math.max(1, Math.ceil(points.length / 7));
+  const totalIn = points.filter((p) => p.date >= highlightFrom).reduce((a, p) => a + (p[key] || 0), 0);
+  return card(`${heading(title, `${n(totalIn)} in this period · darker bars`)}${gap(12)}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;">
+      <tr style="height:${H}px;">${points
+        .map((p) => {
+          const h = Math.max((p[key] || 0) > 0 ? 2 : 0, Math.round(((p[key] || 0) / max) * H));
+          const c = p.date >= highlightFrom ? color : '#cbd5e1';
+          return `<td valign="bottom" style="height:${H}px;padding:0 1px;" title="${p.date}: ${n(p[key])}"><div style="height:${h}px;line-height:${h}px;font-size:1px;background:${c};border-radius:3px 3px 0 0;">&nbsp;</div></td>`;
+        })
+        .join('')}</tr>
+      <tr>${points.map((p, i) => `<td style="font-size:10px;color:#94a3b8;text-align:center;padding-top:4px;white-space:nowrap;overflow:hidden;">${i % every === 0 ? label(p.date) : '&nbsp;'}</td>`).join('')}</tr>
+    </table>`);
+}
+
+/** Horizontal bars for a ranked list. */
+function rankChart(title, rows, color, unit) {
+  if (!rows.length) return card(`${heading(title)}${gap(8)}<div style="font-size:13px;color:#94a3b8;">No data for this period.</div>`);
+  const max = Math.max(1, ...rows.map((r) => r.value));
+  return card(`${heading(title)}${gap(10)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;">${rows
+    .map((r) => {
+      const w = Math.max(2, Math.round((r.value / max) * 100));
+      return `<tr><td style="padding:5px 0;font-size:13px;color:#334155;">
+        <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.label)}</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;margin-top:3px;"><tr>
+          <td><table role="presentation" width="${w}%" cellpadding="0" cellspacing="0" style="width:${w}%;"><tr><td style="height:8px;line-height:8px;font-size:1px;background:${color};border-radius:4px;">&nbsp;</td></tr></table></td>
+          <td width="90" style="width:90px;text-align:right;font-size:12px;color:#64748b;white-space:nowrap;">${n(r.value)} ${unit}</td>
+        </tr></table>
+      </td></tr>`;
+    })
+    .join('')}</table>`);
 }
 
 const rangeText = ([a, b]) => (a === b ? a : `${a} to ${b}`);
 
+/** Daily sessions and search clicks for the chart window. */
+async function dailySeries(websiteId, from, to) {
+  const [ga, gsc] = await Promise.all([
+    prisma.gA4DailyMetric.findMany({ where: { websiteId, date: { gte: from, lte: to } }, select: { date: true, sessions: true } }),
+    prisma.gSCDailyMetric.findMany({ where: { websiteId, date: { gte: from, lte: to } }, select: { date: true, clicks: true } }),
+  ]);
+  const s = new Map(ga.map((r) => [r.date, r.sessions]));
+  const c = new Map(gsc.map((r) => [r.date, r.clicks]));
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) out.push({ date: d, sessions: s.get(d) || 0, clicks: c.get(d) || 0 });
+  return out;
+}
+
+// ── AI summary (Ollama, as used elsewhere in the app), checked against the facts ──
+function buildFacts(clientName, periodLabel, sites) {
+  const facts = [];
+  const add = (text) => facts.push({ id: `F${facts.length + 1}`, text });
+  const fmtCh = (c, p) => {
+    const ch = changeOf(c, p);
+    return ch === null ? 'no previous data' : `${ch > 0 ? 'up' : 'down'} ${Math.abs(ch * 100).toFixed(1)}%`;
+  };
+  for (const s of sites) {
+    const { cur, prev } = s;
+    if (cur.hasGa) {
+      add(`${s.name}: sessions ${n(cur.sessions)} (${fmtCh(cur.sessions, prev.sessions)} from ${n(prev.sessions)})`);
+      add(`${s.name}: organic sessions ${n(cur.organicSessions)} (${fmtCh(cur.organicSessions, prev.organicSessions)})`);
+      add(`${s.name}: conversions ${n(cur.conversions)} (${fmtCh(cur.conversions, prev.conversions)} from ${n(prev.conversions)})`);
+    }
+    if (cur.hasGsc) {
+      add(`${s.name}: Google search clicks ${n(cur.clicks)} (${fmtCh(cur.clicks, prev.clicks)} from ${n(prev.clicks)})`);
+      add(`${s.name}: impressions ${n(cur.impressions)} (${fmtCh(cur.impressions, prev.impressions)})`);
+      if (cur.position !== null && prev.position !== null) add(`${s.name}: average Google position ${pos(cur.position)} (was ${pos(prev.position)}; lower is better)`);
+    }
+    if (s.countries[0]) add(`${s.name}: top country ${s.countries[0].country} with ${n(s.countries[0].sessions)} sessions`);
+    if (s.pages[0]) add(`${s.name}: top page ${shortPage(s.pages[0].page)} with ${n(s.pages[0].clicks)} search clicks`);
+  }
+  return facts;
+}
+
+const numbersIn = (text) => (String(text).match(/\d[\d,]*(?:\.\d+)?/g) || []).map((x) => x.replace(/,/g, ''));
+
+/** Drop any AI sentence that uses a number the facts don't contain. */
+function keepTrue(list, facts) {
+  const known = new Set(facts.flatMap((f) => numbersIn(f.text)));
+  return (Array.isArray(list) ? list : [])
+    .map((s) => String(s || '').replace(/\s*\[F\d+\](\[F\d+\])*/g, '').trim())
+    .filter((s) => s && s.length < 400 && numbersIn(s).every((x) => known.has(x)));
+}
+
+function ruleSummary(sites, periodLabel) {
+  const wins = [];
+  const watch = [];
+  for (const s of sites) {
+    const items = [
+      ['sessions', 'Sessions', s.cur.sessions, s.prev.sessions, s.cur.hasGa],
+      ['clicks', 'Google search clicks', s.cur.clicks, s.prev.clicks, s.cur.hasGsc],
+      ['conversions', 'Conversions', s.cur.conversions, s.prev.conversions, s.cur.hasGa],
+      ['impressions', 'Impressions', s.cur.impressions, s.prev.impressions, s.cur.hasGsc],
+    ];
+    for (const [, label, c, p, has] of items) {
+      const ch = has ? changeOf(c, p) : null;
+      if (ch === null || Math.abs(ch) < 0.1) continue;
+      const line = `${label} on ${s.name} ${ch > 0 ? 'rose' : 'fell'} ${Math.abs(ch * 100).toFixed(1)}% to ${n(c)}.`;
+      (ch > 0 ? wins : watch).push(line);
+    }
+    if (s.cur.position !== null && s.prev.position !== null && Math.abs(s.cur.position - s.prev.position) >= 0.5) {
+      const better = s.cur.position < s.prev.position;
+      (better ? wins : watch).push(`Average Google position on ${s.name} ${better ? 'improved' : 'slipped'} from ${pos(s.prev.position)} to ${pos(s.cur.position)}.`);
+    }
+  }
+  const headline = wins.length || watch.length
+    ? `${periodLabel} period: ${wins.length} improvement${wins.length === 1 ? '' : 's'} and ${watch.length} thing${watch.length === 1 ? '' : 's'} to watch.`
+    : `${periodLabel} period: numbers held steady against the previous period.`;
+  return { headline, wins: wins.slice(0, 5), watch: watch.slice(0, 5), actions: [], source: 'rules' };
+}
+
+async function aiSummary(workspaceId, clientName, periodLabel, sites) {
+  const facts = buildFacts(clientName, periodLabel, sites);
+  if (!facts.length) return null;
+  try {
+    const opts = await aiChatService.resolveModelOptions(workspaceId);
+    const system = [
+      `You write the summary at the top of a ${periodLabel.toLowerCase()} SEO email for the client "${clientName}".`,
+      'Write in plain, friendly business English for a marketing manager.',
+      'Use ONLY the numbered facts. Copy numbers exactly. Do not calculate or invent numbers.',
+      'Return JSON only: {"headline": "one sentence", "wins": ["..."], "watch": ["..."], "actions": ["..."]}',
+      'wins = good news (2-4), watch = drops or risks (0-4), actions = practical next steps that follow from the facts (2-4). One short sentence each.',
+    ].join('\n');
+    // Don't hold up an email for long if the AI server is slow or unreachable
+    const res = await Promise.race([
+      ollamaService.chat(
+        [
+          { role: 'system', content: system },
+          { role: 'user', content: `FACTS:\n${facts.map((f) => `${f.id}: ${f.text}`).join('\n')}` },
+        ],
+        { ...opts, format: 'json', temperature: 0.2 }
+      ),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('AI took longer than 60 seconds')), 60000).unref?.()),
+    ]);
+    const json = JSON.parse(res.content || '{}');
+    const headline = keepTrue([json.headline], facts)[0];
+    const out = { headline, wins: keepTrue(json.wins, facts).slice(0, 4), watch: keepTrue(json.watch, facts).slice(0, 4), actions: keepTrue(json.actions, facts).slice(0, 4), source: 'ai' };
+    if (!out.headline || (!out.wins.length && !out.watch.length)) return null;
+    return out;
+  } catch (err) {
+    logger.info(`[Notifications] AI summary unavailable, using the standard summary: ${err.message}`);
+    return null;
+  }
+}
+
+function summaryCard(sum) {
+  const list = (title, items, color, icon) =>
+    items.length
+      ? `<td valign="top" style="padding:0 10px;"><div style="font-size:12px;font-weight:700;color:${color};text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">${icon} ${title}</div>${items
+          .map((t) => `<div style="font-size:14px;line-height:1.5;color:#334155;margin-bottom:6px;">• ${escapeHtml(t)}</div>`)
+          .join('')}</td>`
+      : '';
+  const cols = [list('Going well', sum.wins, GREEN, '▲'), list('To watch', sum.watch, RED, '▼'), list('Next steps', sum.actions, BLUE, '→')].filter(Boolean);
+  return card(
+    `<div style="font-size:12px;font-weight:700;color:${BLUE};text-transform:uppercase;letter-spacing:.08em;">${sum.source === 'ai' ? '✦ AI summary' : 'Summary'}</div>
+     <div style="font-size:18px;font-weight:700;color:#0f172a;margin:6px 0 14px;line-height:1.4;">${escapeHtml(sum.headline)}</div>
+     ${cols.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;margin:0 -10px;"><tr>${cols.join('')}</tr></table>` : ''}
+     ${sum.source === 'ai' ? '<div style="font-size:11px;color:#94a3b8;margin-top:8px;">Written by AI from the numbers below; any sentence with a number not in the data is removed.</div>' : ''}`,
+    'border-left:4px solid #2563eb;'
+  );
+}
+
 /** Build the overview email for a client and period (no sending). */
-export async function buildReport(workspaceId, clientId, period, today = null) {
+export async function buildReport(workspaceId, clientId, period, today = null, { ai = true } = {}) {
   const client = await loadClient(workspaceId, clientId);
   const now = today || localNow(client.timezone).date;
   const r = periodRanges(period, now);
   const websites = await prisma.website.findMany({ where: { clientId, status: 'ACTIVE' }, select: { id: true, name: true, domain: true }, orderBy: { name: 'asc' } });
+  // Chart window: daily → last 14 days, weekly → last 4 weeks, monthly → the month
+  const chartFrom = period === 'daily' ? addDays(r.cur[1], -13) : period === 'weekly' ? addDays(r.cur[0], -21) : r.cur[0];
 
-  let body = `<p style="margin:0 0 14px;font-size:14px;">${r.label} overview for <strong>${escapeHtml(client.name)}</strong>: ${escapeHtml(rangeText(r.cur))}, compared with ${escapeHtml(rangeText(r.prev))}.</p>`;
-  const textLines = [`${r.label} overview for ${client.name}: ${rangeText(r.cur)} vs ${rangeText(r.prev)}`];
-
-  if (!websites.length) body += '<p style="color:#64748b;font-size:13px;">This client has no active websites.</p>';
-
+  const sites = [];
   for (const w of websites) {
-    const [cur, prev, countries, pages] = await Promise.all([
+    const [cur, prev, countries, pages, series] = await Promise.all([
       websiteNumbers(w.id, r.cur),
       websiteNumbers(w.id, r.prev),
       topCountries(w.id, r.cur),
       topPages(w.id, r.cur),
+      dailySeries(w.id, chartFrom, r.cur[1]),
     ]);
-    const rows = [
-      ['Sessions', n(cur.sessions), n(prev.sessions), change(cur.sessions, prev.sessions), cur.hasGa],
-      ['Users', n(cur.users), n(prev.users), change(cur.users, prev.users), cur.hasGa],
-      ['Organic sessions', n(cur.organicSessions), n(prev.organicSessions), change(cur.organicSessions, prev.organicSessions), cur.hasGa],
-      ['Conversions', n(cur.conversions), n(prev.conversions), change(cur.conversions, prev.conversions), cur.hasGa],
-      ['Search clicks', n(cur.clicks), n(prev.clicks), change(cur.clicks, prev.clicks), cur.hasGsc],
-      ['Impressions', n(cur.impressions), n(prev.impressions), change(cur.impressions, prev.impressions), cur.hasGsc],
-      ['CTR', pct(cur.ctr), pct(prev.ctr), change(cur.ctr, prev.ctr), cur.hasGsc],
-      ['Avg. position', pos(cur.position), pos(prev.position), change(cur.position, prev.position, true), cur.hasGsc],
-    ].filter((row) => row[4]);
+    sites.push({ ...w, cur, prev, countries, pages, series });
+  }
 
-    body += `<h3 style="margin:18px 0 6px;font-size:15px;">${escapeHtml(w.name)} <span style="color:#64748b;font-weight:400;font-size:12px;">${escapeHtml(w.domain)}</span></h3>`;
-    if (!rows.length) {
-      body += '<p style="color:#64748b;font-size:13px;margin:0;">No data for this period yet (it may still be syncing).</p>';
+  const sum = (ai && (await aiSummary(workspaceId, client.name, r.label, sites))) || ruleSummary(sites, r.label);
+
+  let body = `<div style="font-size:14px;color:#475569;margin-bottom:16px;">${r.label} overview for <strong style="color:#0f172a;">${escapeHtml(client.name)}</strong>: ${escapeHtml(rangeText(r.cur))}, compared with ${escapeHtml(rangeText(r.prev))}.</div>`;
+  body += summaryCard(sum) + gap(20);
+  if (!sites.length) body += card('<div style="font-size:14px;color:#64748b;">This client has no active websites.</div>');
+
+  for (const s of sites) {
+    const { cur, prev } = s;
+    body += `<div style="font-size:20px;font-weight:800;color:#0f172a;margin:8px 0 2px;">${escapeHtml(s.name)}</div><div style="font-size:13px;color:#64748b;margin-bottom:12px;">${escapeHtml(s.domain)}</div>`;
+    if (!cur.hasGa && !cur.hasGsc) {
+      body += card('<div style="font-size:14px;color:#64748b;">No data for this period yet (it may still be syncing).</div>') + gap(24);
       continue;
     }
-    body += `<table style="border-collapse:collapse;width:100%;"><tr><th style="${th}">Metric</th><th style="${th}text-align:right;">This period</th><th style="${th}text-align:right;">Previous</th><th style="${th}text-align:right;">Change</th></tr>${rows
-      .map((x) => `<tr><td style="${td}">${x[0]}</td><td style="${td}text-align:right;font-weight:600;">${x[1]}</td><td style="${td}text-align:right;color:#64748b;">${x[2]}</td><td style="${td}text-align:right;">${x[3]}</td></tr>`)
-      .join('')}</table>`;
-    if (countries.length) {
-      body += `<div style="margin-top:10px;font-size:12px;color:#475569;"><strong>Top countries:</strong> ${countries.map((c) => `${escapeHtml(c.country)} (${n(c.sessions)})`).join(', ')}</div>`;
+    const row1 = [];
+    const row2 = [];
+    if (cur.hasGa) {
+      row1.push(kpi('Sessions', n(cur.sessions), cur.sessions, prev.sessions));
+      row1.push(kpi('Users', n(cur.users), cur.users, prev.users));
+      row1.push(kpi('Organic sessions', n(cur.organicSessions), cur.organicSessions, prev.organicSessions));
+      row1.push(kpi('Conversions', n(cur.conversions), cur.conversions, prev.conversions));
     }
-    if (pages.length) {
-      body += `<div style="margin-top:6px;font-size:12px;color:#475569;"><strong>Top pages:</strong> ${pages.map((p) => `${escapeHtml(shortPage(p.page))} (${n(p.clicks)} clicks)`).join(', ')}</div>`;
+    if (cur.hasGsc) {
+      row2.push(kpi('Search clicks', n(cur.clicks), cur.clicks, prev.clicks));
+      row2.push(kpi('Impressions', n(cur.impressions), cur.impressions, prev.impressions));
+      row2.push(kpi('CTR', pct(cur.ctr), cur.ctr, prev.ctr));
+      row2.push(kpi('Avg. position', pos(cur.position), cur.position, prev.position, true));
     }
-    textLines.push(`${w.name}: sessions ${n(cur.sessions)} (prev ${n(prev.sessions)}), clicks ${n(cur.clicks)} (prev ${n(prev.clicks)})`);
+    if (row1.length) body += columns(row1) + gap(12);
+    if (row2.length) body += columns(row2) + gap(16);
+
+    const charts = [];
+    if (cur.hasGa) charts.push(barChart('Sessions per day', s.series, 'sessions', BLUE, r.cur[0]));
+    if (cur.hasGsc) charts.push(barChart('Google search clicks per day', s.series, 'clicks', '#7c3aed', r.cur[0]));
+    if (charts.length) body += columns(charts, 16) + gap(16);
+
+    body += columns(
+      [
+        rankChart('Top countries', s.countries.map((c) => ({ label: c.country, value: c.sessions })), '#0ea5e9', 'sessions'),
+        rankChart('Top pages from Google', s.pages.map((p) => ({ label: shortPage(p.page), value: p.clicks })), '#7c3aed', 'clicks'),
+      ],
+      16
+    );
+    body += gap(28);
   }
+
+  const lines = [`${r.label} overview for ${client.name}: ${rangeText(r.cur)} vs ${rangeText(r.prev)}`, '', sum.headline, ...sum.wins.map((x) => `+ ${x}`), ...sum.watch.map((x) => `- ${x}`), ...sum.actions.map((x) => `> ${x}`), ''];
+  for (const s of sites) lines.push(`${s.name}: sessions ${n(s.cur.sessions)} (prev ${n(s.prev.sessions)}), clicks ${n(s.cur.clicks)} (prev ${n(s.prev.clicks)})`);
 
   return {
     subject: `${r.label} SEO overview — ${client.name} (${rangeText(r.cur)})`,
     html: shell(`${r.label} overview — ${client.name}`, rangeText(r.cur), body),
-    text: textLines.join('\n'),
+    text: lines.join('\n'),
     periodKey: r.key,
+    summarySource: sum.source,
   };
 }
 
@@ -344,7 +573,7 @@ export async function runClientAlerts(setting, client, { dryRun = false } = {}) 
     workspaceId: client.workspaceId,
     to: recipients.join(', '),
     subject: `Alert: ${alerts.length} change${alerts.length === 1 ? '' : 's'} on ${client.name}`,
-    html: shell(`Alerts — ${client.name}`, `${alerts.length} new`, body),
+    html: shell(`Alerts — ${client.name}`, `${alerts.length} new`, card(body)),
     text: alerts.map((a) => `${a.websiteName} — ${TYPE_LABEL[a.type]}: ${a.text}`).join('\n'),
   });
   if (res.sent) {

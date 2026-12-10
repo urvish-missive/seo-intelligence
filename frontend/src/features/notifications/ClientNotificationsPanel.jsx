@@ -246,7 +246,7 @@ export default function ClientNotificationsPanel({ workspaceId, clientId }) {
         <button type="button" className="btn-primary" disabled={saving} onClick={submit}>{saving ? 'Saving…' : 'Save email settings'}</button>
       </div>
 
-      <Modal isOpen={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.subject || 'Preview'} maxWidth="max-w-3xl">
+      <Modal isOpen={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.subject || "Preview"} maxWidth="max-w-6xl">
         {preview && <iframe title="Report preview" srcDoc={preview.html} sandbox="" className="w-full h-[70vh] rounded border border-surface-200 bg-white" />}
       </Modal>
     </div>
