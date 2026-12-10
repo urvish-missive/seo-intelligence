@@ -183,41 +183,80 @@ function chip(cur, prev, lowerIsBetter = false) {
   return `<span style="display:inline-block;background:${bg};color:${fg};font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;">${ch > 0 ? '▲' : '▼'} ${Math.abs(ch * 100).toFixed(1)}%</span>`;
 }
 
-/** Full-width page wrapper. */
+/**
+ * Full-width page wrapper. Columns are inline blocks with a minimum width, so they wrap
+ * on narrow screens even in mail apps that ignore <style>; the media query below then
+ * tidies phones (KPI cards two per row, everything else one per row, tighter spacing).
+ * Outlook for Windows gets fixed table columns through [if mso] blocks.
+ */
+const RESPONSIVE_CSS = `
+  body { margin:0; padding:0; -webkit-text-size-adjust:100%; }
+  table { border-collapse:collapse; }
+  @media only screen and (max-width: 620px) {
+    .wrap { padding:16px 12px !important; }
+    .hdr { padding:20px 16px !important; }
+    .hdr-title { font-size:20px !important; }
+    .foot { padding:12px 16px 24px !important; }
+    .card-td { padding:14px 14px !important; }
+    .col { width:100% !important; min-width:0 !important; max-width:100% !important; }
+    .col-half { width:50% !important; min-width:0 !important; }
+    .kpi-val { font-size:20px !important; }
+    .site-name { font-size:18px !important; }
+    .bar-lbl { font-size:9px !important; }
+    .sum-head { font-size:16px !important; }
+  }
+  @media only screen and (max-width: 360px) {
+    .col-half { width:100% !important; }
+  }`;
+
 function shell(title, subtitle, body) {
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title></head>
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="x-apple-disable-message-reformatting"><title>${escapeHtml(title)}</title><style>${RESPONSIVE_CSS}</style></head>
 <body style="margin:0;padding:0;background:#f1f5f9;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:#f1f5f9;font-family:${FONT};color:#0f172a;">
   <tr><td style="padding:0;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:linear-gradient(135deg,#1e3a8a,#2563eb);background-color:#1d4ed8;">
-      <tr><td style="padding:28px 32px;color:#ffffff;">
+      <tr><td class="hdr" style="padding:28px 32px;color:#ffffff;">
         <div style="font-size:12px;text-transform:uppercase;letter-spacing:.12em;opacity:.85;">Missive SEO Intelligence</div>
-        <div style="font-size:26px;font-weight:800;margin-top:6px;line-height:1.25;">${escapeHtml(title)}</div>
+        <div class="hdr-title" style="font-size:26px;font-weight:800;margin-top:6px;line-height:1.25;">${escapeHtml(title)}</div>
         <div style="font-size:14px;opacity:.9;margin-top:4px;">${escapeHtml(subtitle)}</div>
       </td></tr>
     </table>
   </td></tr>
-  <tr><td style="padding:24px 32px;">${body}</td></tr>
-  <tr><td style="padding:16px 32px 28px;font-size:12px;color:#94a3b8;">Sent automatically by Missive SEO Intelligence. A Super Admin can change who receives this on the client's page, under Email reports &amp; alerts.</td></tr>
+  <tr><td class="wrap" style="padding:24px 32px;">${body}</td></tr>
+  <tr><td class="foot" style="padding:16px 32px 28px;font-size:12px;color:#94a3b8;">Sent automatically by Missive SEO Intelligence. A Super Admin can change who receives this on the client's page, under Email reports &amp; alerts.</td></tr>
 </table></body></html>`;
 }
-const card = (inner, extra = '') => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;${extra}"><tr><td style="padding:20px 22px;">${inner}</td></tr></table>`;
+const card = (inner, extra = '') => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;${extra}"><tr><td class="card-td" style="padding:20px 22px;">${inner}</td></tr></table>`;
 const heading = (text, sub = '') =>
   `<div style="font-size:15px;font-weight:700;color:#0f172a;">${text}</div>${sub ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${sub}</div>` : ''}`;
 const gap = (h = 16) => `<div style="height:${h}px;line-height:${h}px;font-size:1px;">&nbsp;</div>`;
 
-/** A row of equal columns (KPI cards, side-by-side charts). */
-function columns(cells, spacing = 12) {
-  const w = Math.floor(100 / cells.length);
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;"><tr>${cells
-    .map((c, i) => `<td width="${w}%" valign="top" style="padding:0 ${i === cells.length - 1 ? 0 : spacing / 2}px 0 ${i === 0 ? 0 : spacing / 2}px;">${c}</td>`)
-    .join('')}</tr></table>`;
+/**
+ * A row of columns that wraps on small screens.
+ * minWidth: narrowest a column may get before it moves to the next line.
+ * half: on phones show two per row (KPI cards) instead of one.
+ */
+function columns(cells, { minWidth = 280, spacing = 12, half = false } = {}) {
+  const w = (100 / cells.length).toFixed(4);
+  const pad = spacing / 2;
+  const cls = half ? 'col-half' : 'col';
+  return `<div style="font-size:0;line-height:0;margin:0 -${pad}px;">
+<!--[if mso]><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><![endif]-->
+${cells
+  .map(
+    (c) => `<!--[if mso]><td width="${w}%" valign="top" style="padding:0 ${pad}px;"><![endif]-->
+<div class="${cls}" style="display:inline-block;vertical-align:top;width:${w}%;min-width:${minWidth}px;max-width:100%;box-sizing:border-box;padding:0 ${pad}px ${spacing}px;font-size:14px;line-height:1.4;">${c}</div>
+<!--[if mso]></td><![endif]-->`
+  )
+  .join('')}
+<!--[if mso]></tr></table><![endif]-->
+</div>`;
 }
 
 function kpi(label, value, cur, prev, lowerIsBetter = false) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;"><tr><td style="padding:14px 16px;">
     <div style="font-size:12px;color:#64748b;">${label}</div>
-    <div style="font-size:24px;font-weight:800;color:#0f172a;margin:4px 0 6px;">${value}</div>
+    <div class="kpi-val" style="font-size:24px;font-weight:800;color:#0f172a;margin:4px 0 6px;white-space:nowrap;">${value}</div>
     ${chip(cur, prev, lowerIsBetter)}
   </td></tr></table>`;
 }
@@ -238,7 +277,9 @@ function barChart(title, points, key, color, highlightFrom) {
           return `<td valign="bottom" style="height:${H}px;padding:0 1px;" title="${p.date}: ${n(p[key])}"><div style="height:${h}px;line-height:${h}px;font-size:1px;background:${c};border-radius:3px 3px 0 0;">&nbsp;</div></td>`;
         })
         .join('')}</tr>
-      <tr>${points.map((p, i) => `<td style="font-size:10px;color:#94a3b8;text-align:center;padding-top:4px;white-space:nowrap;overflow:hidden;">${i % every === 0 ? label(p.date) : '&nbsp;'}</td>`).join('')}</tr>
+      <tr>${points
+        .map((p, i) => (i % every === 0 ? `<td class="bar-lbl" colspan="${Math.min(every, points.length - i)}" style="font-size:10px;color:#94a3b8;text-align:left;padding-top:4px;white-space:nowrap;overflow:hidden;">${label(p.date)}</td>` : ''))
+        .join('')}</tr>
     </table>`);
 }
 
@@ -375,16 +416,16 @@ async function aiSummary(workspaceId, clientName, periodLabel, sites) {
 function summaryCard(sum) {
   const list = (title, items, color, icon) =>
     items.length
-      ? `<td valign="top" style="padding:0 10px;"><div style="font-size:12px;font-weight:700;color:${color};text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">${icon} ${title}</div>${items
+      ? `<div style="font-size:12px;font-weight:700;color:${color};text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">${icon} ${title}</div>${items
           .map((t) => `<div style="font-size:14px;line-height:1.5;color:#334155;margin-bottom:6px;">• ${escapeHtml(t)}</div>`)
-          .join('')}</td>`
+          .join('')}`
       : '';
   const cols = [list('Going well', sum.wins, GREEN, '▲'), list('To watch', sum.watch, RED, '▼'), list('Next steps', sum.actions, BLUE, '→')].filter(Boolean);
   return card(
     `<div style="font-size:12px;font-weight:700;color:${BLUE};text-transform:uppercase;letter-spacing:.08em;">${sum.source === 'ai' ? '✦ AI summary' : 'Summary'}</div>
-     <div style="font-size:18px;font-weight:700;color:#0f172a;margin:6px 0 14px;line-height:1.4;">${escapeHtml(sum.headline)}</div>
-     ${cols.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;table-layout:fixed;margin:0 -10px;"><tr>${cols.join('')}</tr></table>` : ''}
-     ${sum.source === 'ai' ? '<div style="font-size:11px;color:#94a3b8;margin-top:8px;">Written by AI from the numbers below; any sentence with a number not in the data is removed.</div>' : ''}`,
+     <div class="sum-head" style="font-size:18px;font-weight:700;color:#0f172a;margin:6px 0 14px;line-height:1.4;">${escapeHtml(sum.headline)}</div>
+     ${cols.length ? columns(cols, { minWidth: 220, spacing: 20 }) : ''}
+     ${sum.source === 'ai' ? '<div style="font-size:11px;color:#94a3b8;margin-top:4px;">Written by AI from the numbers below; any sentence with a number not in the data is removed.</div>' : ''}`,
     'border-left:4px solid #2563eb;'
   );
 }
@@ -418,7 +459,7 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
 
   for (const s of sites) {
     const { cur, prev } = s;
-    body += `<div style="font-size:20px;font-weight:800;color:#0f172a;margin:8px 0 2px;">${escapeHtml(s.name)}</div><div style="font-size:13px;color:#64748b;margin-bottom:12px;">${escapeHtml(s.domain)}</div>`;
+    body += `<div class="site-name" style="font-size:20px;font-weight:800;color:#0f172a;margin:8px 0 2px;">${escapeHtml(s.name)}</div><div style="font-size:13px;color:#64748b;margin-bottom:12px;">${escapeHtml(s.domain)}</div>`;
     if (!cur.hasGa && !cur.hasGsc) {
       body += card('<div style="font-size:14px;color:#64748b;">No data for this period yet (it may still be syncing).</div>') + gap(24);
       continue;
@@ -437,20 +478,20 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
       row2.push(kpi('CTR', pct(cur.ctr), cur.ctr, prev.ctr));
       row2.push(kpi('Avg. position', pos(cur.position), cur.position, prev.position, true));
     }
-    if (row1.length) body += columns(row1) + gap(12);
-    if (row2.length) body += columns(row2) + gap(16);
+    if (row1.length) body += columns(row1, { minWidth: 150, half: true });
+    if (row2.length) body += columns(row2, { minWidth: 150, half: true }) + gap(4);
 
     const charts = [];
     if (cur.hasGa) charts.push(barChart('Sessions per day', s.series, 'sessions', BLUE, r.cur[0]));
     if (cur.hasGsc) charts.push(barChart('Google search clicks per day', s.series, 'clicks', '#7c3aed', r.cur[0]));
-    if (charts.length) body += columns(charts, 16) + gap(16);
+    if (charts.length) body += columns(charts, { minWidth: 300, spacing: 16 }) + gap(4);
 
     body += columns(
       [
         rankChart('Top countries', s.countries.map((c) => ({ label: c.country, value: c.sessions })), '#0ea5e9', 'sessions'),
         rankChart('Top pages from Google', s.pages.map((p) => ({ label: shortPage(p.page), value: p.clicks })), '#7c3aed', 'clicks'),
       ],
-      16
+      { minWidth: 300, spacing: 16 }
     );
     body += gap(28);
   }
