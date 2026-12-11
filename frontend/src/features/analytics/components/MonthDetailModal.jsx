@@ -1,10 +1,11 @@
 // frontend/src/features/analytics/components/MonthDetailModal.jsx
-// Monthly Charts drill-down: click a month's bar to see that month in detail —
+// Compare Tool drill-down: click a month's bar to see that month in detail —
 // day by day vs the previous month, key numbers vs last month and last year,
 // weekday pattern, and breakdowns with each item's change and the biggest movers.
 
-import React, { useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, Download, Loader2, Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, Download, ImageDown, Loader2, Minus, TrendingDown, TrendingUp } from 'lucide-react';
+import { downloadChartImage } from '../../../utils/chartImage.js';
 import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend, BarChart, Cell } from 'recharts';
 import Modal from '../../../components/common/Modal.jsx';
 import { useGetMonthDetailQuery } from '../analyticsApi.js';
@@ -196,6 +197,70 @@ export default function MonthDetailModal({ open, onClose, workspaceId, websiteId
 
   const metricKpi = useMemo(() => d?.kpis.find((k) => k.key === d.metric), [d]);
 
+  // Charts as PNGs with the logo and what was selected
+  const dailyRef = useRef(null);
+  const weekdayRef = useRef(null);
+  const [savingImage, setSavingImage] = useState(null); // 'daily' | 'weekday' | null
+  const pctText = (v) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${Number(v).toFixed(1)}%`);
+  const saveImage = async (kind) => {
+    if (!d) return;
+    const details = [
+      { label: 'Website', value: `${d.website.name} (${d.website.domain})` },
+      { label: 'Data source', value: d.sourceLabel },
+      { label: 'Metric', value: d.metricLabel },
+      { label: 'Month', value: `${monthName(d.month)}${d.complete ? '' : ` (first ${Number(d.ranges.current[1].slice(8))} days)`}` },
+      { label: 'Compared with', value: kind === 'daily' ? `${monthName(d.ranges.previousMonth)} (dashed line)` : `${monthName(d.ranges.previousMonth)} and ${monthName(d.ranges.lastYearMonth)}` },
+      { label: 'Breakdown', value: d.segmentValue || 'All traffic' },
+    ];
+    const stats = metricKpi
+      ? [
+          { label: d.metricLabel, value: fmt(metricKpi.value, metricKpi.unit), sub: monthName(d.month) },
+          { label: 'vs last month', value: pctText(metricKpi.vsPrevious), sub: `${monthName(d.ranges.previousMonth)}: ${fmt(metricKpi.previous, metricKpi.unit)}` },
+          { label: 'vs last year', value: pctText(metricKpi.vsLastYear), sub: `${monthName(d.ranges.lastYearMonth)}: ${fmt(metricKpi.lastYear, metricKpi.unit)}` },
+          kind === 'daily' && d.bestDay
+            ? { label: 'Best day', value: fmt(d.bestDay.value, d.unit), sub: `${Number(d.bestDay.date.slice(8))} ${monthName(d.month)}` }
+            : null,
+        ].filter(Boolean)
+      : [];
+    setSavingImage(kind);
+    try {
+      await downloadChartImage({
+        container: kind === 'daily' ? dailyRef.current : weekdayRef.current,
+        title: kind === 'daily' ? `${d.metricLabel} by day · ${monthName(d.month)}` : `Average ${d.metricLabel.toLowerCase()} per weekday · ${monthName(d.month)}`,
+        subtitle: kind === 'daily' ? `Bars: ${monthName(d.month)} · dashed line: same day of ${monthName(d.ranges.previousMonth)}` : `Which days of the week were strongest in ${monthName(d.month)}`,
+        details,
+        stats,
+        legend:
+          kind === 'daily'
+            ? [
+                { color, label: shortMonth(d.month) },
+                { color: '#94a3b8', label: `${shortMonth(d.ranges.previousMonth)} (line)` },
+              ]
+            : [
+                { color, label: 'Strongest weekday' },
+                { color: '#cbd5e1', label: 'Other weekdays' },
+              ],
+        note: d.dailyNote || undefined,
+        fileName: `${d.website.domain}-${d.source}-${d.metric}-${d.month}-${kind === 'daily' ? 'daily' : 'weekdays'}`,
+      });
+    } catch (err) {
+      alert(err.message || 'Could not download the image.');
+    } finally {
+      setSavingImage(null);
+    }
+  };
+  const imageButton = (kind) => (
+    <button
+      type="button"
+      className="btn-secondary btn-sm"
+      onClick={() => saveImage(kind)}
+      disabled={!!savingImage || q.isFetching}
+      title="Download this chart as a high-resolution PNG with the logo, website, metric and month"
+    >
+      {savingImage === kind ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageDown className="w-3.5 h-3.5" />} Image
+    </button>
+  );
+
   return (
     <Modal isOpen={open} onClose={onClose} title={title} maxWidth="max-w-6xl">
       {q.isError ? (
@@ -255,11 +320,12 @@ export default function MonthDetailModal({ open, onClose, workspaceId, websiteId
                     <TrendingDown className="w-3.5 h-3.5" /> Lowest: {Number(d.worstDay.date.slice(8))} {shortMonth(d.month).slice(0, 3)} ({fmt(d.worstDay.value, d.unit)})
                   </span>
                 )}
+                {d.daily && imageButton('daily')}
               </div>
             </div>
             {d.dailyNote && <div className="text-2xs text-amber-700 mb-2">{d.dailyNote}</div>}
             {d.daily ? (
-              <div className="h-64">
+              <div className="h-64" ref={dailyRef}>
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart data={d.daily} margin={{ top: 5, right: 8, left: 0, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
@@ -281,9 +347,14 @@ export default function MonthDetailModal({ open, onClose, workspaceId, websiteId
           {d.weekdays && (
             <div className="grid md:grid-cols-3 gap-3">
               <div className="card p-4 md:col-span-2">
-                <div className="text-sm font-semibold text-surface-900">Average {d.metricLabel.toLowerCase()} per weekday</div>
-                <div className="text-2xs text-surface-500 mb-2">Which days of the week were strongest in {monthName(d.month)}</div>
-                <div className="h-40">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-surface-900">Average {d.metricLabel.toLowerCase()} per weekday</div>
+                    <div className="text-2xs text-surface-500 mb-2">Which days of the week were strongest in {monthName(d.month)}</div>
+                  </div>
+                  {imageButton('weekday')}
+                </div>
+                <div className="h-40" ref={weekdayRef}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={d.weekdays} margin={{ top: 5, right: 8, left: 0, bottom: 0 }}>
                       <XAxis dataKey="day" fontSize={11} stroke="#94a3b8" tickLine={false} />

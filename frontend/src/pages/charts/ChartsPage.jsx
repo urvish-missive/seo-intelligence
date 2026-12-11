@@ -5,7 +5,7 @@
 // are never added together. "Compare tools" puts GA4 and Clarity users side by
 // side instead, which is useful for spotting tracking gaps.
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import {
   BarChart,
@@ -18,7 +18,8 @@ import {
   ResponsiveContainer,
   Cell,
 } from 'recharts';
-import { BarChart4, Info, AlertTriangle, ArrowUpRight, ArrowDownRight, Minus, Download, Loader2, Upload, Plus, X } from 'lucide-react';
+import { BarChart4, Info, AlertTriangle, ArrowUpRight, ArrowDownRight, Minus, Download, Loader2, Upload, Plus, X, ImageDown } from 'lucide-react';
+import { downloadChartImage } from '../../utils/chartImage.js';
 import ClarityCsvImportModal from '../../features/integrations/components/ClarityCsvImportModal.jsx';
 import GscAiImportModal from '../../features/integrations/components/GscAiImportModal.jsx';
 import MonthDetailModal from '../../features/analytics/components/MonthDetailModal.jsx';
@@ -498,6 +499,76 @@ export default function ChartsPage() {
     URL.revokeObjectURL(a.href);
   };
 
+  // Chart as a PNG with the logo and everything that was selected
+  const chartRef = useRef(null);
+  const [savingImage, setSavingImage] = useState(false);
+  const chartTitle =
+    mode === 'single'
+      ? `${chart?.meta?.metricLabel || 'Metric'} by month · ${SOURCE_SHORT[source]}${segmentValue ? ` · ${source === 'gsc' && segment === 'country' ? segmentValue.toUpperCase() : segmentValue}` : ''}${trafficActive && chart?.meta?.trafficLabel ? ` · ${chart.meta.trafficLabel}` : ''}`
+      : `Compare by month${chart?.meta?.compare ? ` · ${chart.meta.series.map((s) => s.letter).join(' vs ')}` : ''}`;
+  const exportImage = async () => {
+    if (!hasData) return;
+    const site = websites.find((w) => w.id === websiteId);
+    const period = `${monthLabel(startDate.slice(0, 7)).replace(' ', ' 20')} – ${monthLabel(endDate.slice(0, 7)).replace(' ', ' 20')}`;
+    const rangeName = RANGE_PRESETS.find((p) => p.id === preset)?.label;
+    const partial = chart.rows.some((r) => r.partial);
+    const segName = (src, seg, value) =>
+      seg === 'none' ? null : `${SEGMENT_LABELS[seg] || seg}: ${value ? (src === 'gsc' && seg === 'country' ? value.toUpperCase() : value) : SEGMENT_ALL_LABELS[seg] || 'All'}`;
+    let details;
+    let stats = [];
+    let legend;
+    if (mode === 'single') {
+      details = [
+        { label: 'Website', value: site ? `${site.name} (${site.domain})` : '—' },
+        { label: 'Data source', value: SOURCE_SHORT[source] },
+        { label: 'Metric', value: chart.meta.metricLabel },
+        { label: 'Breakdown', value: segName(source, segment, segmentValue) || (trafficActive && chart.meta.trafficLabel) || 'All traffic' },
+        { label: 'Period', value: `${period}${rangeName && preset !== 'custom' ? ` (${rangeName})` : ''}` },
+        { label: 'Months with data', value: String(chart.meta.stats.monthsWithData ?? '—') },
+      ];
+      if (tiles) {
+        stats = [
+          chart.meta.usersMethod === 'ga4_monthly_unique' ? null : { label: 'Total', value: formatValue(tiles.total, unit) },
+          { label: 'Monthly average', value: formatValue(tiles.average, unit) },
+          { label: chart.meta.lowerIsBetter ? 'Best month (lowest)' : 'Best month', value: tiles.best ? formatValue(tiles.best.value, unit) : '—', sub: tiles.best?.fullLabel },
+          {
+            label: 'Last full month',
+            value: tiles.last ? formatValue(tiles.last.value, unit) : '—',
+            sub: tiles.last ? `${tiles.last.fullLabel}${tiles.lastChange !== null && tiles.lastChange !== undefined ? ` · ${tiles.lastChange > 0 ? '+' : ''}${tiles.lastChange.toFixed(1)}% vs prior` : ''}` : undefined,
+          },
+        ].filter(Boolean);
+      }
+      legend = [{ color, label: chart.meta.metricLabel }, ...(partial ? [{ color, label: 'Incomplete month', faded: true }] : [])];
+    } else {
+      details = [
+        { label: 'Website', value: site ? `${site.name} (${site.domain})` : '—' },
+        { label: 'Period', value: `${period}${rangeName && preset !== 'custom' ? ` (${rangeName})` : ''}` },
+        { label: 'Compared', value: `${chart.meta.series.length} series` },
+        ...chart.meta.series.map((s) => ({ label: `Series ${s.letter}`, value: [s.label, segName(s.meta.source, s.meta.segment, s.meta.segmentValue)].filter(Boolean).join(' · ') })),
+      ];
+      stats = chart.meta.series.map((s) => ({ label: `${s.letter} · monthly average`, value: formatValue(s.meta.stats.average, s.unit), sub: s.label }));
+      legend = chart.meta.series.map((s) => ({ color: s.color, label: `${s.letter}: ${s.label}` }));
+      if (partial) legend.push({ color: SERIES_COLORS[0], label: 'Incomplete month', faded: true });
+    }
+    setSavingImage(true);
+    try {
+      await downloadChartImage({
+        container: chartRef.current,
+        title: chartTitle,
+        subtitle: 'Month-by-month performance. Numbers from different tools are never added together.',
+        details,
+        stats,
+        legend,
+        note: partial ? 'Lighter bars are incomplete months, for example the current month so far or a month with sync gaps.' : undefined,
+        fileName: `${site?.domain || 'website'}-${mode === 'single' ? `${source}-${metric}` : 'compare'}-${startDate.slice(0, 7)}-to-${endDate.slice(0, 7)}`,
+      });
+    } catch (err) {
+      alert(err.message || 'Could not download the image.');
+    } finally {
+      setSavingImage(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -913,15 +984,23 @@ export default function ChartsPage() {
 
       {/* Chart */}
       <div className="card p-5">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-surface-900">
-            {mode === 'single'
-              ? `${chart?.meta?.metricLabel || 'Metric'} by month · ${SOURCE_SHORT[source]}${segmentValue ? ` · ${source === 'gsc' && segment === 'country' ? segmentValue.toUpperCase() : segmentValue}` : ''}${trafficActive && chart?.meta?.trafficLabel ? ` · ${chart.meta.trafficLabel}` : ''}`
-              : `Compare by month${chart?.meta?.compare ? ` · ${chart.meta.series.map((s) => s.letter).join(' vs ')}` : ''}`}
-          </h2>
-          <span className="text-xs text-surface-400">
-            {startDate} → {endDate}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 className="text-sm font-semibold text-surface-900">{chartTitle}</h2>
+          <div className="flex items-center gap-3">
+            <span className="text-xs text-surface-400">
+              {startDate} → {endDate}
+            </span>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={exportImage}
+              disabled={!hasData || isUpdating || savingImage}
+              title="Download this chart as a high-resolution PNG with the logo, website, metric and period"
+            >
+              {savingImage ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageDown className="w-4 h-4" />}
+              Download image
+            </button>
+          </div>
         </div>
 
         {aiMetricActive && gscAiStatus && (
@@ -963,7 +1042,7 @@ export default function ChartsPage() {
             </span>
           </div>
         ) : (
-          <div className="h-[360px]">
+          <div className="h-[360px]" ref={chartRef}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chart.rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap="20%" onClick={openMonth} style={{ cursor: 'pointer' }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
