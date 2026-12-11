@@ -25,7 +25,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
 
   const mainNavigation = [
     { name: 'Overview', href: '/', icon: LayoutDashboard },
-    { name: 'Monthly Charts', href: '/charts', icon: BarChart4 },
+    { name: 'Compare Tool', href: '/charts', icon: BarChart4 },
     { name: 'Insights', href: '/insights', icon: Lightbulb },
     { name: 'Content tracker', href: '/tracker', icon: ClipboardList },
     { name: 'Selected Pages', href: '/selected-pages', icon: FileSearch },

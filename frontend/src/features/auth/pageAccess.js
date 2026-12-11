@@ -3,7 +3,7 @@
 
 export const APP_PAGES = [
   { key: 'overview', label: 'Overview', href: '/' },
-  { key: 'charts', label: 'Monthly Charts', href: '/charts' },
+  { key: 'charts', label: 'Compare Tool', href: '/charts' },
   { key: 'insights', label: 'Insights', href: '/insights' },
   { key: 'tracker', label: 'Content tracker', href: '/tracker' },
   { key: 'selected-pages', label: 'Selected Pages', href: '/selected-pages' },

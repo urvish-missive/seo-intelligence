@@ -505,7 +505,7 @@ export default function ChartsPage() {
         <div>
           <h1 className="text-xl font-semibold text-surface-900 flex items-center gap-2">
             <BarChart4 className="w-5 h-5 text-brand-600" />
-            Monthly Charts
+            Compare Tool
           </h1>
           <p className="text-sm text-surface-500 mt-1">
             Month-by-month performance from one tool at a time. Numbers from different tools are never added together.

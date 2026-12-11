@@ -290,7 +290,7 @@ export function ClarityCsvImporter({ workspaceId, websiteId }) {
             <div>
               Imported {result.imported.length} month{result.imported.length === 1 ? '' : 's'}:{' '}
               {result.imported.map((i) => monthLabel(i.month)).join(', ')}.
-              {result.replaced > 0 && ` ${result.replaced} replaced an earlier import of the same month.`} Monthly Charts now
+              {result.replaced > 0 && ` ${result.replaced} replaced an earlier import of the same month.`} Compare Tool now
               uses these numbers for those months.
             </div>
           </div>

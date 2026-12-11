@@ -247,7 +247,7 @@ export default function GscAiImportModal({ isOpen, onClose, workspaceId, website
             <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
             <span>
               Saved {num(done.saved)} days ({day(done.from)} – {day(done.to)}): {num(done.clicks)} AI clicks and {num(done.impressions)} AI impressions. They now show in
-              Monthly Charts under Search Console → AI clicks, AI impressions and AI CTR.
+              Compare Tool under Search Console → AI clicks, AI impressions and AI CTR.
             </span>
           </div>
         )}
