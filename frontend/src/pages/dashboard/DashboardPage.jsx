@@ -18,7 +18,6 @@ import {
 } from 'lucide-react';
 import AgencyOverviewTable from '../../features/analytics/components/AgencyOverviewTable.jsx';
 import OverviewSearchQueries from '../../features/analytics/components/OverviewSearchQueries.jsx';
-import TopKeywords from '../../features/analytics/components/TopKeywords.jsx';
 import { selectActiveClientId } from '../../features/clients/clientFilterSlice.js';
 
 export default function DashboardPage() {
@@ -140,9 +139,6 @@ export default function DashboardPage() {
 
       {/* Search queries: branded vs non-branded (for one website at a time) */}
       {workspace?.id && <OverviewSearchQueries workspaceId={workspace.id} />}
-
-      {/* Top keywords across the websites */}
-      {workspace?.id && <TopKeywords workspaceId={workspace.id} />}
     </div>
   );
 }
