@@ -1,17 +1,15 @@
-// frontend/src/pages/selectedPages/SelectedPagesPage.jsx
-// Numbers for chosen pages of one website only: Search Console (clicks, impressions,
+// frontend/src/features/selectedPages/components/SelectedPagesSection.jsx
+// Selected pages section of the Content tracker: numbers for chosen pages of the
+// website picked at the top of the tracker. Search Console (clicks, impressions,
 // CTR, position) and GA4 (sessions, users, conversions), with the change against the
 // previous period, a daily trend and a row per page.
 // Members limited to specific pages see exactly their pages here.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useSelector } from 'react-redux';
 import { CheckSquare, FileSearch, Loader2, Search, Square, X } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
-import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
-import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
-import DateRangeSelector, { getInitialDateRange } from '../../features/analytics/components/DateRangeSelector.jsx';
-import { useGetPageChoicesQuery, useGetSelectedPagesReportQuery } from '../../features/selectedPages/selectedPagesApi.js';
+import DateRangeSelector, { getInitialDateRange } from '../../analytics/components/DateRangeSelector.jsx';
+import { useGetPageChoicesQuery, useGetSelectedPagesReportQuery } from '../selectedPagesApi.js';
 
 const STORAGE_KEY = 'missive.selectedPages';
 const MAX = 50;
@@ -140,27 +138,35 @@ function PagePicker({ choices, limited, selected, onChange, loading, search, set
   );
 }
 
-export default function SelectedPagesPage() {
-  const workspaceId = useSelector(selectActiveWorkspace)?.id;
-  const { websites } = useClientWebsites(workspaceId, { includePageLimited: true });
+// The website comes from the Content tracker's picker, so both sections show the same site.
+export default function SelectedPagesSection({ workspaceId, websiteId, website }) {
   const saved = useMemo(loadSaved, []);
-  const [websiteId, setWebsiteId] = useState(saved.websiteId || '');
   const [dateRange, setDateRange] = useState(() => getInitialDateRange('last_28_days'));
   const [byWebsite, setByWebsite] = useState(saved.byWebsite || {});
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [metric, setMetric] = useState('clicks');
 
+  // Arriving from an old /selected-pages link or the "Jump to" link: scroll here
   useEffect(() => {
-    if (websites.length && !websites.some((w) => w.id === websiteId)) setWebsiteId(websites[0].id);
-  }, [websites, websiteId]);
+    if (window.location.hash === '#selected-pages') {
+      const t = setTimeout(() => document.getElementById('selected-pages')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, []);
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search.trim()), 300);
     return () => clearTimeout(t);
   }, [search]);
-  useEffect(() => localStorage.setItem(STORAGE_KEY, JSON.stringify({ websiteId, byWebsite })), [websiteId, byWebsite]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ byWebsite }));
+    } catch {
+      /* storage unavailable: the choice just isn't remembered */
+    }
+  }, [byWebsite]);
 
-  const website = websites.find((w) => w.id === websiteId);
   const choicesQ = useGetPageChoicesQuery({ workspaceId, websiteId, search: debounced || undefined }, { skip: !workspaceId || !websiteId });
   const choices = choicesQ.data?.data?.pages || [];
   const limited = Boolean(choicesQ.data?.data?.limited);
@@ -183,22 +189,16 @@ export default function SelectedPagesPage() {
   const p = r?.previousTotals;
 
   return (
-    <div className="space-y-5">
+    <section id="selected-pages" className="space-y-4 pt-6 border-t border-surface-200 scroll-mt-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-surface-900 flex items-center gap-2">
-            <FileSearch className="w-5 h-5 text-brand-600" /> Selected Pages
-          </h1>
-          <p className="text-sm text-surface-500">Search Console and Google Analytics numbers for only the pages you choose.</p>
+          <h2 className="text-lg font-semibold text-surface-900 flex items-center gap-2">
+            <FileSearch className="w-5 h-5 text-brand-600" /> Selected pages
+          </h2>
+          <p className="text-sm text-surface-500">
+            Search Console and Google Analytics numbers for only the pages you choose{website ? ` on ${website.domain}` : ''}, added together and compared with the previous period.
+          </p>
         </div>
-        <select className="input w-72" value={websiteId} onChange={(e) => setWebsiteId(e.target.value)} disabled={!websites.length} aria-label="Website">
-          {!websites.length && <option value="">No websites yet</option>}
-          {websites.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name} ({w.domain})
-            </option>
-          ))}
-        </select>
       </div>
 
       <DateRangeSelector value={dateRange} onChange={setDateRange} showCompare={false} />
@@ -310,6 +310,6 @@ export default function SelectedPagesPage() {
           {website && <div className="text-2xs text-surface-400">Sessions, users and conversions are Google Analytics landing-page numbers for {website.domain}.</div>}
         </>
       )}
-    </div>
+    </section>
   );
 }

@@ -95,7 +95,7 @@ export default function WebsitePagesPicker({ workspaceId, clients, clientIds, va
       <div>
         <div className="text-sm font-semibold text-surface-900">Website pages</div>
         <p className="text-xs text-surface-500">
-          Choose "Only these pages" to limit a website to specific pages: they then see only those pages' numbers (in Selected Pages and Content tracker) and no site-wide totals for it.
+          Choose "Only these pages" to limit a website to specific pages: they then see only those pages' numbers (in the Content tracker and its Selected pages section) and no site-wide totals for it.
         </p>
       </div>
       {websites.map((w) => {

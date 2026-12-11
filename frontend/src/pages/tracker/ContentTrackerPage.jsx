@@ -2,7 +2,8 @@
 // Content tracker: the pages you publish and their Search Console numbers
 // week by week (Monday–Sunday), filled automatically. Replaces the
 // hand-filled "Tracker" spreadsheet; it can import that sheet once and
-// download Excel in the same layout.
+// download Excel in the same layout. Below it, the Selected pages section
+// adds up chosen pages for the same website.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
@@ -38,6 +39,7 @@ import {
   useDeleteTrackedPageMutation,
   useImportTrackedPagesMutation,
 } from '../../features/tracker/trackerApi.js';
+import SelectedPagesSection from '../../features/selectedPages/components/SelectedPagesSection.jsx';
 
 const STORAGE_KEY = 'missive.tracker';
 const WEEK_OPTIONS = [4, 8, 12, 26, 52, 70];
@@ -377,14 +379,35 @@ export default function ContentTrackerPage() {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
+      {/* Header: the website applies to both sections below */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-surface-900 flex items-center gap-2">
             <ClipboardList className="w-5 h-5 text-brand-600" />
             Content tracker
           </h1>
-          <p className="text-sm text-surface-500 mt-1">Every page's Google Search numbers week by week (Monday–Sunday), straight from Search Console and updated automatically. Add page types, dates and doc links to the ones you track.</p>
+          <p className="text-sm text-surface-500 mt-1">
+            Weekly Search Console numbers for every page, and a combined view of the pages you choose.{' '}
+            <a href="#selected-pages" className="text-brand-600 hover:underline whitespace-nowrap">
+              Jump to Selected pages ↓
+            </a>
+          </p>
+        </div>
+        <select className="input w-72" value={websiteId} onChange={(e) => setWebsiteId(e.target.value)} disabled={!websites.length} aria-label="Website">
+          {!websites.length && <option value="">No websites yet</option>}
+          {websites.map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name} ({w.domain})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Weekly tracker section */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-surface-900">Weekly numbers</h2>
+          <p className="text-sm text-surface-500">Every page's Google Search numbers week by week (Monday–Sunday), updated automatically. Add page types, dates and doc links to the ones you track.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn-secondary btn-sm" onClick={() => setImportOpen(true)} disabled={!websiteId}>
@@ -413,14 +436,6 @@ export default function ContentTrackerPage() {
 
       {/* Controls */}
       <div className="card p-4 flex flex-wrap items-center gap-3">
-        <select className="input w-64" value={websiteId} onChange={(e) => setWebsiteId(e.target.value)} disabled={!websites.length} aria-label="Website">
-          {!websites.length && <option value="">No websites yet</option>}
-          {websites.map((w) => (
-            <option key={w.id} value={w.id}>
-              {w.name} ({w.domain})
-            </option>
-          ))}
-        </select>
         <select className="input w-40" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))} aria-label="Weeks">
           {WEEK_OPTIONS.map((n) => (
             <option key={n} value={n}>
@@ -518,7 +533,11 @@ export default function ContentTrackerPage() {
         <div className="space-y-3">
           {d.pageLimited && (
             <div className="p-3 rounded-lg bg-brand-50 border border-brand-100 text-sm text-brand-800">
-              You have access to {d.pages.length} selected page{d.pages.length === 1 ? '' : 's'} of {website?.domain}. Only their numbers are shown. See them together in Selected Pages.
+              You have access to {d.pages.length} selected page{d.pages.length === 1 ? '' : 's'} of {website?.domain}. Only their numbers are shown. See them added together under{' '}
+              <a href="#selected-pages" className="font-semibold underline">
+                Selected pages
+              </a>{' '}
+              below.
             </div>
           )}
           {!d.gscConnected && (
@@ -711,6 +730,9 @@ export default function ContentTrackerPage() {
           </p>
         </div>
       )}
+
+      {/* Selected pages section: same website as above */}
+      {workspaceId && websiteId && <SelectedPagesSection workspaceId={workspaceId} websiteId={websiteId} website={website} />}
 
       <PageModal
         open={!!editing}
