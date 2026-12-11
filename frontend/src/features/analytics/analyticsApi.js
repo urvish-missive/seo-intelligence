@@ -364,6 +364,14 @@ export const analyticsApi = baseApi.injectEndpoints({
         `/workspaces/${workspaceId}/websites/${websiteId}/analytics/charts/month-detail${buildQs({ month, source, metric, segment, segmentValue, traffic })}`,
       providesTags: ['WebsiteAnalytics'],
     }),
+
+    // Compare Tool summary: facts (ai: '0', fast) or the AI-written, fact-checked version.
+    // series is the JSON list of what's selected: [{ source, metric, segment, segmentValue, traffic }]
+    getChartSummary: builder.query({
+      query: ({ workspaceId, websiteId, series, startDate, endDate, ai, refresh }) =>
+        `/workspaces/${workspaceId}/websites/${websiteId}/analytics/charts/summary${buildQs({ series, startDate, endDate, ai, refresh })}`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
   }),
   overrideExisting: false,
 });
@@ -384,6 +392,7 @@ export const {
   useGetChartCatalogueQuery,
   useGetMonthlyChartQuery,
   useGetMonthDetailQuery,
+  useGetChartSummaryQuery,
   useGetInsightsQuery,
   useGetInsightsPageMonthlyQuery,
   useGetInsightsSummaryQuery,

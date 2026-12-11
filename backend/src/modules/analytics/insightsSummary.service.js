@@ -172,10 +172,13 @@ export class InsightsSummaryService {
     return value;
   }
 
-  /** Ask the local model to rewrite the facts. Returns parsed JSON. */
-  async writeWithAi(facts) {
+  /**
+   * Ask the local model to rewrite the facts. Returns parsed JSON.
+   * The Compare Tool summary passes its own intro, list sizes and extra rules.
+   */
+  async writeWithAi(facts, { intro, counts, extraRules = [] } = {}) {
     const system = [
-      'You are a careful web analytics analyst writing for a busy marketing manager.',
+      intro || 'You are a careful web analytics analyst writing for a busy marketing manager.',
       'You will receive FACTS, each with an id like F1. They are the only information you have.',
       'Rules:',
       '- Use ONLY the facts. Do not add, estimate, round, calculate or guess any number.',
@@ -185,9 +188,10 @@ export class InsightsSummaryService {
       '- Recommended actions must follow directly from a cited fact.',
       '- Highlights are good news only. Problems, drops and low numbers go in concerns. Do not repeat a point in two lists.',
       '- Do not call anything the highest, lowest, best or worst unless a fact says so.',
+      ...extraRules,
       'Return JSON only, in this shape:',
       '{"headline": "one sentence [F1]", "highlights": ["sentence [F..]"], "concerns": ["sentence [F..]"], "actions": ["sentence [F..]"]}',
-      'Give 3-6 highlights, 2-5 concerns and 3-5 actions.',
+      counts || 'Give 3-6 highlights, 2-5 concerns and 3-5 actions.',
     ].join('\n');
     const user = `FACTS:\n${facts.map((f) => `${f.id} (${f.area}): ${f.text}`).join('\n')}`;
     const res = await ollamaService.chat(

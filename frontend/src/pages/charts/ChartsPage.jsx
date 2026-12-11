@@ -23,6 +23,7 @@ import { downloadChartImage } from '../../utils/chartImage.js';
 import ClarityCsvImportModal from '../../features/integrations/components/ClarityCsvImportModal.jsx';
 import GscAiImportModal from '../../features/integrations/components/GscAiImportModal.jsx';
 import MonthDetailModal from '../../features/analytics/components/MonthDetailModal.jsx';
+import ChartSummary from '../../features/analytics/components/ChartSummary.jsx';
 import { useGetGscAiStatusQuery } from '../../features/analytics/analyticsApi.js';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
@@ -499,7 +500,19 @@ export default function ChartsPage() {
     URL.revokeObjectURL(a.href);
   };
 
-  // Chart as a PNG with the logo and everything that was selected
+  // What the AI summary describes: the same series the chart shows
+  const summarySeries =
+    mode === 'single'
+      ? [{ source, metric, segment, segmentValue: segment !== 'none' ? segmentValue || undefined : undefined, traffic: trafficActive ? traffic : undefined }]
+      : compareSeries.map((s, i) => ({
+          source: s.source,
+          metric: s.metric,
+          segment: s.segment,
+          segmentValue: s.segment !== 'none' ? s.segmentValue || undefined : undefined,
+          traffic: seriesArgs(i).traffic,
+        }));
+
+  // Chart as a PNG with everything that was selected
   const chartRef = useRef(null);
   const [savingImage, setSavingImage] = useState(false);
   const chartTitle =
@@ -609,6 +622,16 @@ export default function ChartsPage() {
           </button>
         </div>
       </div>
+
+      {/* AI summary of what's selected below */}
+      <ChartSummary
+        workspaceId={workspaceId}
+        websiteId={websiteId}
+        startDate={startDate}
+        endDate={endDate}
+        series={summarySeries}
+        ready={!!hasData && !isFetching}
+      />
 
       <ClarityCsvImportModal
         isOpen={clarityImportOpen}

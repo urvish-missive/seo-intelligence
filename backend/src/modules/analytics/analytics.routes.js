@@ -115,7 +115,14 @@ router.get(
   (req, res, next) => analyticsController.getMonthlyChart(req, res, next)
 );
 
-// Monthly Charts drill-down: one month in detail (?month=YYYY-MM&source&metric&segment&segmentValue&traffic)
+// Compare Tool summary for the selected series (facts, optionally rewritten by the local AI)
+router.get(
+  '/workspaces/:workspaceId/websites/:websiteId/analytics/charts/summary',
+  requirePermission('websites.view'),
+  (req, res, next) => analyticsController.getChartSummary(req, res, next)
+);
+
+// Compare Tool drill-down: one month in detail (?month=YYYY-MM&source&metric&segment&segmentValue&traffic)
 router.get(
   '/workspaces/:workspaceId/websites/:websiteId/analytics/charts/month-detail',
   requirePermission('websites.view'),

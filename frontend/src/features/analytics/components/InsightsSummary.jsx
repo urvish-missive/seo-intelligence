@@ -93,7 +93,7 @@ function KeyNumbers({ stats }) {
 
 // ─── One point with its "data" toggle ───────────────────────────────────────
 
-function Point({ item, facts, marker }) {
+export function Point({ item, facts, marker }) {
   const [open, setOpen] = useState(false);
   const [lead, rest] = splitLead(item.text);
   const used = item.facts.map((id) => facts.find((f) => f.id === id)).filter(Boolean);
@@ -132,7 +132,7 @@ function Point({ item, facts, marker }) {
   );
 }
 
-function Panel({ title, icon: Icon, accent, children, count }) {
+export function Panel({ title, icon: Icon, accent, children, count }) {
   const [border, iconColor] = {
     good: ['border-l-emerald-500', 'text-emerald-600'],
     warn: ['border-l-amber-500', 'text-amber-600'],
@@ -150,7 +150,7 @@ function Panel({ title, icon: Icon, accent, children, count }) {
   );
 }
 
-const dot = (cls) => <span className={`mt-2 w-1.5 h-1.5 rounded-full flex-shrink-0 ${cls}`} />;
+export const dot = (cls) => <span className={`mt-2 w-1.5 h-1.5 rounded-full flex-shrink-0 ${cls}`} />;
 
 // ─── Section ────────────────────────────────────────────────────────────────
 

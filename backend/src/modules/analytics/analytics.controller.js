@@ -21,6 +21,7 @@ import { monthlyChartService, getChartCatalogue } from './monthlyChart.service.j
 import { monthDetailService } from './monthDetail.service.js';
 import { insightsService } from './insights.service.js';
 import { insightsSummaryService } from './insightsSummary.service.js';
+import { chartSummaryService, parseSeriesParam } from './chartSummary.service.js';
 
 const insightsHandler = (method) =>
   async function handler(req, res, next) {
@@ -360,6 +361,23 @@ export class AnalyticsController {
       const { workspaceId, websiteId } = req.params;
       const source = req.query.source === 'bing' ? 'bing' : 'gsc';
       const data = await insightsService.getQueries(workspaceId, websiteId, readDateRange(req.query), source, { all: req.query.all === '1' });
+      res.json({ success: true, data });
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  /**
+   * Fact-checked summary for the top of the Compare Tool, for the selected series
+   * (?series=[{source,metric,segment,segmentValue,traffic}]&startDate&endDate&ai=0&refresh=1).
+   */
+  async getChartSummary(req, res, next) {
+    try {
+      const { workspaceId, websiteId } = req.params;
+      const data = await chartSummaryService.getSummary(workspaceId, websiteId, parseSeriesParam(req.query.series), readDateRange(req.query), {
+        refresh: req.query.refresh === '1',
+        withAi: req.query.ai !== '0',
+      });
       res.json({ success: true, data });
     } catch (err) {
       next(err);
