@@ -52,7 +52,7 @@ The **Missive SEO Intelligence Platform** is a complete, multi-tenant SEO intell
 | **Phase 9** | Model Context Protocol Server | ✅ **Completed** | Official MCP SDK, 20 tools, 3 resources, 3 prompts, STDIO & HTTP |
 | **Phase 10** | Reporting & Export System | ✅ **Completed** | 6 report templates, PDFKit generator, ExcelJS with formula injection defense |
 | **Phase 11** | Security Audit & QA | ✅ **Completed** | 24 test suites, 183 tests passed (100%), tenant isolation verification |
-| **Phase 12** | Deployment & Handover | ✅ **Completed** | PM2 ecosystem, Nginx config, CI/CD, backup & recovery runbook |
+| **Phase 12** | Deployment & Handover | ✅ **Completed** | PM2 ecosystem, Nginx config, backup & recovery runbook |
 
 ---
 
@@ -80,7 +80,6 @@ missive-seo-intelligence/
 │       └── components/       # Shared UI primitives (Modal, Table, Badge, Card)
 ├── docs/                     # Comprehensive engineering & operations documentation
 ├── scripts/                  # Automated backup and restoration shell scripts
-├── .github/workflows/        # Automated CI/CD pipelines
 ├── nginx.conf                # Production reverse proxy configuration
 └── ecosystem.config.cjs      # PM2 process manager configuration
 ```

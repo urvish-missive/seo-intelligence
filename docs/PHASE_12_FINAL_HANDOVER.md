@@ -23,7 +23,7 @@ The Missive Digital SEO Intelligence Platform is an enterprise, multi-tenant SEO
 - **Phase 9:** Official Model Context Protocol (MCP) server providing 20 standardized tools, 3 dynamic resources, 3 prompts, and dual STDIO/HTTP transports.
 - **Phase 10:** Comprehensive Reporting & Export System with 6 agency templates, PDFKit audit generator, and ExcelJS exports with formula injection defense.
 - **Phase 11:** End-to-end security audit, tenant boundary penetration testing, vulnerability remediation, and health probe enhancements.
-- **Phase 12:** Production infrastructure, Docker Compose development/production orchestration, PM2 process separation, CI/CD automation, and disaster recovery runbooks.
+- **Phase 12:** Production infrastructure, Docker Compose development/production orchestration, PM2 process separation, and disaster recovery runbooks.
 
 ---
 
@@ -107,7 +107,6 @@ The Missive Digital SEO Intelligence Platform is an enterprise, multi-tenant SEO
 | `docker-compose.prod.yml` | Complete production multi-container deployment specification |
 | `ecosystem.config.cjs` | PM2 cluster configuration separating Web API from Workers |
 | `nginx.conf` | Hardened production reverse proxy configuration |
-| `.github/workflows/ci-cd.yml` | Automated GitHub Actions CI/CD testing and deployment pipeline |
 | `.env.example` | Root development environment template |
 | `.env.staging.example` | Staging environment template |
 | `.env.production.example` | Production environment template |
@@ -198,7 +197,6 @@ dist/assets/WebsiteDetailPage-IcyZV2BF.js     512.78 kB │ gzip: 133.24 kB
 - [x] PM2 cluster and worker process specification (`ecosystem.config.cjs`).
 - [x] Automated database and storage backup utility (`scripts/backup.sh`).
 - [x] Automated disaster recovery restoration utility (`scripts/restore.sh`).
-- [x] GitHub Actions automated CI/CD pipeline (`.github/workflows/ci-cd.yml`).
 
 ### Category B: Tested (Verified via Automated Integration & Unit Tests)
 - [x] Password hashing and token generation (`auth.service.test.js`, `auth.utils.test.js`).
