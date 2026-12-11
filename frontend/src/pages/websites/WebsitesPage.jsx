@@ -1,6 +1,6 @@
 // frontend/src/pages/websites/WebsitesPage.jsx
 import React, { useState } from 'react';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -13,7 +13,7 @@ import {
   useDeleteWebsiteMutation,
 } from '../../features/websites/websitesApi.js';
 import { useGetClientsQuery } from '../../features/clients/clientsApi.js';
-import { selectActiveClientId } from '../../features/clients/clientFilterSlice.js';
+import { selectActiveClientId, setActiveClient } from '../../features/clients/clientFilterSlice.js';
 import Modal from '../../components/common/Modal.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
@@ -64,12 +64,13 @@ export default function WebsitesPage() {
   const permissions = useSelector(selectUserPermissions);
 
   const [search, setSearch] = useState('');
-  // A ?clientId= link wins; otherwise follow the client picked in the header
+  // The client is picked only in the top bar. A ?clientId= link switches the top bar to that client.
+  const dispatch = useDispatch();
   const headerClientId = useSelector(selectActiveClientId);
-  const [selectedClientFilter, setSelectedClientFilter] = useState(preselectedClientId || headerClientId);
   React.useEffect(() => {
-    if (!preselectedClientId) setSelectedClientFilter(headerClientId);
-  }, [headerClientId, preselectedClientId]);
+    if (preselectedClientId && workspace?.id) dispatch(setActiveClient({ workspaceId: workspace.id, clientId: preselectedClientId }));
+  }, [preselectedClientId, workspace?.id, dispatch]);
+  const selectedClientFilter = headerClientId;
   const [statusFilter, setStatusFilter] = useState('');
   const [isAddOpen, setIsAddOpen] = useState(false);
 
@@ -100,7 +101,7 @@ export default function WebsitesPage() {
   } = useForm({
     resolver: zodResolver(websiteSchema),
     defaultValues: {
-      clientId: preselectedClientId,
+      clientId: preselectedClientId || headerClientId,
     },
   });
 
@@ -175,19 +176,6 @@ export default function WebsitesPage() {
 
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 w-full sm:w-auto">
           <Filter className="w-4 h-4 text-surface-400" />
-          <select
-            className="input py-1.5 text-xs w-full sm:w-44"
-            value={selectedClientFilter}
-            onChange={(e) => setSelectedClientFilter(e.target.value)}
-          >
-            <option value="">All Clients</option>
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-
           <select
             className="input py-1.5 text-xs w-full sm:w-36"
             value={statusFilter}

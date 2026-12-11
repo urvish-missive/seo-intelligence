@@ -18,7 +18,6 @@ import {
   useGetReportBrandingQuery,
   useUpdateReportBrandingMutation,
 } from '../../features/reports/reportsApi.js';
-import { useGetClientsQuery } from '../../features/clients/clientsApi.js';
 import { useGetWebsitesQuery } from '../../features/websites/websitesApi.js';
 import { selectActiveClientId } from '../../features/clients/clientFilterSlice.js';
 import {
@@ -67,13 +66,11 @@ export default function ReportsPage() {
   const isDeck = selectedTemplate === 'MONTHLY_PERFORMANCE';
   // Monthly Performance Report: sections typed in by hand (one item per line)
   const [manual, setManual] = useState({ workDone: '', marketing: '', social: '', plan: '', notes: '' });
-  // Starts on, and follows, the client picked in the header
-  const headerClientId = useSelector(selectActiveClientId);
-  const [selectedClient, setSelectedClient] = useState(headerClientId);
+  // The client is picked only in the top bar; changing it clears the chosen website
+  const selectedClient = useSelector(selectActiveClientId);
   React.useEffect(() => {
-    setSelectedClient(headerClientId);
     setSelectedWebsite('');
-  }, [headerClientId]);
+  }, [selectedClient]);
   const [selectedWebsite, setSelectedWebsite] = useState('');
   const [periodPreset, setPeriodPreset] = useState('last_month');
   const [startDate, setStartDate] = useState(() => lastMonthRange().start);
@@ -106,7 +103,6 @@ export default function ReportsPage() {
     skip: !workspaceId,
   });
 
-  const { data: clientsData } = useGetClientsQuery({ workspaceId }, { skip: !workspaceId });
   const { data: websitesData } = useGetWebsitesQuery({ workspaceId }, { skip: !workspaceId, selectFromResult: (r) => ({ ...r, data: r.data && { ...r.data, data: (r.data.data || []).filter((w) => !w.pageLimited) } }) });
 
   // Mutations
@@ -127,7 +123,6 @@ export default function ReportsPage() {
     }
   }, [brandingData, brandingForm]);
 
-  const clients = clientsData?.data || [];
   const websites = (websitesData?.data || []).filter(w => !selectedClient || w.clientId === selectedClient);
   const templates = templatesData?.data || [];
   const reports = reportsData?.data || [];
@@ -400,29 +395,10 @@ export default function ReportsPage() {
             </div>
           </div>
 
-          {/* Step 2: Target Website & Clients */}
+          {/* Step 2: Target Website (client comes from the top bar) */}
           <div className="card p-6 space-y-4">
             <h2 className="text-base font-semibold text-surface-900">2. Target Website & Scope</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-surface-700 mb-1.5">Client Organization</label>
-                <select
-                  value={selectedClient}
-                  onChange={(e) => {
-                    setSelectedClient(e.target.value);
-                    setSelectedWebsite('');
-                  }}
-                  className="input w-full"
-                >
-                  <option value="">All Client Accounts</option>
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               <div>
                 <label className="block text-xs font-medium text-surface-700 mb-1.5">
                   Target Website <span className="text-red-500">*</span>
