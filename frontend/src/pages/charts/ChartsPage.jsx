@@ -90,6 +90,71 @@ function lastDayOfMonth(ym) {
   const [y, m] = ym.split('-').map(Number);
   return `${ym}-${pad(new Date(y, m, 0).getDate())}`;
 }
+function shiftMonth(ym, by) {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y, m - 1 + by, 1);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+}
+function monthCount(startDate, endDate) {
+  const [a, b] = [startDate.slice(0, 7), endDate.slice(0, 7)];
+  return (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7)) + 1;
+}
+
+/**
+ * The second period for "Compare with": the same length shifted back (or the
+ * custom months). When the main period ends part-way through a month, the
+ * other period ends on the same day of its month, so both cover the same days.
+ */
+function comparisonRange(kind, startDate, endDate, customFrom, customTo) {
+  const yest = rangeFor('12m').endDate;
+  if (kind === 'custom') {
+    if (customRangeError(customFrom, customTo)) return null;
+    const to = lastDayOfMonth(customTo);
+    return { startDate: `${customFrom}-01`, endDate: to < yest ? to : yest };
+  }
+  const by = kind === 'last_year' ? -12 : -monthCount(startDate, endDate);
+  const endYm = shiftMonth(endDate.slice(0, 7), by);
+  let end = lastDayOfMonth(endYm);
+  if (endDate !== lastDayOfMonth(endDate.slice(0, 7))) {
+    const sameDay = `${endYm}-${endDate.slice(8)}`;
+    if (sameDay < end) end = sameDay;
+  }
+  return { startDate: `${shiftMonth(startDate.slice(0, 7), by)}-${startDate.slice(8)}`, endDate: end };
+}
+
+const PERIOD_COMPARE = [
+  { id: 'off', label: 'Nothing' },
+  { id: 'previous', label: 'Previous period' },
+  { id: 'last_year', label: 'Same period last year' },
+  { id: 'custom', label: 'Custom months' },
+];
+const PERIOD_B_COLOR = '#94a3b8';
+
+/** "Jan 26 – Dec 26" */
+function periodName(range) {
+  if (!range) return '';
+  const a = monthLabel(range.startDate.slice(0, 7)).replace(' ', ' 20');
+  const b = monthLabel(range.endDate.slice(0, 7)).replace(' ', ' 20');
+  return a === b ? a : `${a} – ${b}`;
+}
+
+/** X-axis label with the compared month underneath. */
+function PeriodTick({ x, y, payload, rows }) {
+  const r = rows[payload.index];
+  return (
+    <g transform={`translate(${x},${y})`}>
+      <text dy={12} textAnchor="middle" fill="#64748b" fontSize={11}>
+        {r?.label}
+      </text>
+      {r?.labelB && (
+        <text dy={26} textAnchor="middle" fill="#a3aec0" fontSize={10}>
+          {r.labelB}
+        </text>
+      )}
+    </g>
+  );
+}
+
 function monthLabel(ym, withYear = true) {
   const [y, m] = ym.split('-');
   return withYear ? `${MONTH_NAMES[Number(m) - 1]} ${y.slice(2)}` : MONTH_NAMES[Number(m) - 1];
@@ -266,6 +331,10 @@ export default function ChartsPage() {
   const savedCustomOk = !customRangeError(saved.customFrom, saved.customTo);
   const [customFrom, setCustomFrom] = useState(savedCustomOk ? saved.customFrom : rangeFor('12m').startDate.slice(0, 7));
   const [customTo, setCustomTo] = useState(savedCustomOk ? saved.customTo : rangeFor('12m').endDate.slice(0, 7));
+  // Single source: compare the period with another one ('off' | 'previous' | 'last_year' | 'custom')
+  const [periodCompare, setPeriodCompare] = useState(PERIOD_COMPARE.some((p) => p.id === saved.periodCompare) ? saved.periodCompare : 'off');
+  const [cmpFrom, setCmpFrom] = useState(saved.cmpFrom || '');
+  const [cmpTo, setCmpTo] = useState(saved.cmpTo || '');
 
   // Websites of the client picked in the header (or all clients)
   const { websites, isLoading: websitesLoading } = useClientWebsites(workspaceId);
@@ -292,9 +361,9 @@ export default function ChartsPage() {
   useEffect(() => {
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ websiteId, mode, source, segment, metric, traffic, preset, customFrom, customTo, compareSeries })
+      JSON.stringify({ websiteId, mode, source, segment, metric, traffic, preset, customFrom, customTo, compareSeries, periodCompare, cmpFrom, cmpTo })
     );
-  }, [websiteId, mode, source, segment, metric, traffic, preset, customFrom, customTo, compareSeries]);
+  }, [websiteId, mode, source, segment, metric, traffic, preset, customFrom, customTo, compareSeries, periodCompare, cmpFrom, cmpTo]);
 
   /** Change one compare series, keeping its segment and metric valid for its source. */
   const updateSeries = (index, patch) =>
@@ -335,6 +404,20 @@ export default function ChartsPage() {
     if (preset !== 'custom') setLastRange(rangeFor(preset));
   }, [preset]);
 
+  // Second period (Single source → Compare with)
+  const periodOn = mode === 'single' && periodCompare !== 'off';
+  const cmpError = periodOn && periodCompare === 'custom' ? customRangeError(cmpFrom, cmpTo) : null;
+  const rangeB = periodOn && !cmpError ? comparisonRange(periodCompare, startDate, endDate, cmpFrom, cmpTo) : null;
+  const handlePeriodCompareChange = (next) => {
+    // Custom starts from the same months last year
+    if (next === 'custom' && (!cmpFrom || !cmpTo || customRangeError(cmpFrom, cmpTo))) {
+      const ly = comparisonRange('last_year', startDate, endDate);
+      setCmpFrom(ly.startDate.slice(0, 7));
+      setCmpTo(ly.endDate.slice(0, 7));
+    }
+    setPeriodCompare(next);
+  };
+
   // Switching to Custom starts from the range already on screen
   const handlePresetChange = (next) => {
     if (next === 'custom' && preset !== 'custom') {
@@ -363,6 +446,20 @@ export default function ChartsPage() {
     { workspaceId, websiteId, source, metric, segment, segmentValue, traffic: trafficActive ? traffic : undefined, startDate, endDate },
     { skip: skipSingle }
   );
+  const singleB = useGetMonthlyChartQuery(
+    {
+      workspaceId,
+      websiteId,
+      source,
+      metric,
+      segment,
+      segmentValue,
+      traffic: trafficActive ? traffic : undefined,
+      startDate: rangeB?.startDate,
+      endDate: rangeB?.endDate,
+    },
+    { skip: skipSingle || !rangeB }
+  );
 
   // One query per compare series (hooks can't be created in a loop, so a fixed 3)
   const seriesArgs = (i) => {
@@ -383,13 +480,42 @@ export default function ChartsPage() {
     if (mode === 'single') {
       const d = single.data?.data;
       if (!d) return null;
-      const rows = d.series.map((p, i) => ({
-        ...p,
-        label: monthLabel(p.month),
-        fullLabel: monthLabel(p.month).replace(' ', ' 20'),
-        change: i > 0 ? pctChange(p.value, d.series[i - 1].value) : null,
-      }));
-      return { meta: d, rows };
+      const b = rangeB ? singleB.data?.data : null;
+      if (rangeB && !b) return null;
+      if (!b) {
+        const rows = d.series.map((p, i) => ({
+          ...p,
+          label: monthLabel(p.month),
+          fullLabel: monthLabel(p.month).replace(' ', ' 20'),
+          change: i > 0 ? pctChange(p.value, d.series[i - 1].value) : null,
+        }));
+        return { meta: d, rows };
+      }
+      // Month 1 of this period next to month 1 of the other, and so on
+      const n = Math.max(d.series.length, b.series.length);
+      const rows = Array.from({ length: n }, (_, i) => {
+        const p = d.series[i];
+        const q = b.series[i];
+        const full = (ym) => (ym ? monthLabel(ym).replace(' ', ' 20') : '—');
+        return {
+          ...(p || { value: null, daysWithData: 0, expectedDays: 0, partial: false }),
+          month: p?.month || null,
+          key: p?.month || `b-${q?.month}`,
+          label: p ? monthLabel(p.month) : '',
+          labelB: q ? monthLabel(q.month) : '',
+          fullLabel: `${full(p?.month)} vs ${full(q?.month)}`,
+          fullLabelA: full(p?.month),
+          monthB: q?.month || null,
+          fullLabelB: full(q?.month),
+          valueB: q ? q.value ?? null : null,
+          partialB: !!q?.partial,
+          daysB: q?.daysWithData || 0,
+          expectedDaysB: q?.expectedDays || 0,
+          change: p && i > 0 && d.series[i - 1] ? pctChange(p.value, d.series[i - 1].value) : null,
+          vsB: p && q ? pctChange(p.value, q.value) : null,
+        };
+      });
+      return { meta: { ...d, periodA: { startDate, endDate }, periodB: { ...rangeB, stats: b.stats, usersMethod: b.usersMethod } }, rows };
     }
     const metas = seriesQueries.map((q) => q.data?.data);
     if (metas.some((m) => !m)) return null;
@@ -429,11 +555,11 @@ export default function ChartsPage() {
       return row;
     });
     return { meta: { compare: true, series, rightUnit }, rows };
-  }, [mode, single.data, q0.data, q1.data, q2.data, compareSeries.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, single.data, singleB.data, rangeB?.startDate, rangeB?.endDate, q0.data, q1.data, q2.data, compareSeries.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // First load shows a placeholder; later filter changes keep the previous
   // chart on screen (dimmed) until the new numbers arrive.
-  const activeQueries = mode === 'single' ? [single] : seriesQueries;
+  const activeQueries = mode === 'single' ? (rangeB ? [single, singleB] : [single]) : seriesQueries;
   const isFetching = activeQueries.some((q) => q.isFetching);
   const isLoading = websitesLoading || (isFetching && !chart);
   const isUpdating = isFetching && !!chart;
@@ -461,6 +587,16 @@ export default function ChartsPage() {
   }, [mode, chart]);
 
   const unit = mode === 'single' ? chart?.meta?.unit : null;
+  const periodB = mode === 'single' ? chart?.meta?.periodB : null;
+  // Totals when they can be added up, otherwise the monthly average
+  const periodTotals = periodB
+    ? (() => {
+        const useTotal = chart.meta.stats.total !== null && periodB.stats.total !== null;
+        const a = useTotal ? chart.meta.stats.total : chart.meta.stats.average;
+        const b = useTotal ? periodB.stats.total : periodB.stats.average;
+        return { label: useTotal ? 'Total' : 'Monthly average', a, b, change: pctChange(a, b) };
+      })()
+    : null;
   const color = SOURCE_COLORS[source];
 
   const detailQuery = (() => {
@@ -476,7 +612,11 @@ export default function ChartsPage() {
   const exportCsv = () => {
     if (!chart) return;
     const lines =
-      mode === 'single'
+      mode === 'single' && periodB
+        ? [['Month', chart.meta.metricLabel, 'Compared month', `${chart.meta.metricLabel} (compared)`, 'Change vs compared (%)'].join(',')].concat(
+            chart.rows.map((r) => [r.month || '', r.value ?? '', r.monthB || '', r.valueB ?? '', r.vsB === null ? '' : r.vsB.toFixed(2)].join(','))
+          )
+        : mode === 'single'
         ? [['Month', chart.meta.metricLabel, 'Change vs previous month (%)', 'Days with data'].join(',')].concat(
             chart.rows.map((r) => [r.month, r.value ?? '', r.change === null ? '' : r.change.toFixed(2), r.daysWithData].join(','))
           )
@@ -517,7 +657,7 @@ export default function ChartsPage() {
   const [savingImage, setSavingImage] = useState(false);
   const chartTitle =
     mode === 'single'
-      ? `${chart?.meta?.metricLabel || 'Metric'} by month · ${SOURCE_SHORT[source]}${segmentValue ? ` · ${source === 'gsc' && segment === 'country' ? segmentValue.toUpperCase() : segmentValue}` : ''}${trafficActive && chart?.meta?.trafficLabel ? ` · ${chart.meta.trafficLabel}` : ''}`
+      ? `${chart?.meta?.metricLabel || 'Metric'} by month · ${SOURCE_SHORT[source]}${segmentValue ? ` · ${source === 'gsc' && segment === 'country' ? segmentValue.toUpperCase() : segmentValue}` : ''}${trafficActive && chart?.meta?.trafficLabel ? ` · ${chart.meta.trafficLabel}` : ''}${periodB ? ` · ${periodName(chart.meta.periodA)} vs ${periodName(periodB)}` : ''}`
       : `Compare by month${chart?.meta?.compare ? ` · ${chart.meta.series.map((s) => s.letter).join(' vs ')}` : ''}`;
   const exportImage = async () => {
     if (!hasData) return;
@@ -537,21 +677,27 @@ export default function ChartsPage() {
         { label: 'Metric', value: chart.meta.metricLabel },
         { label: 'Breakdown', value: segName(source, segment, segmentValue) || (trafficActive && chart.meta.trafficLabel) || 'All traffic' },
         { label: 'Period', value: `${period}${rangeName && preset !== 'custom' ? ` (${rangeName})` : ''}` },
+        ...(periodB ? [{ label: 'Compared with', value: periodName(periodB) }] : []),
         { label: 'Months with data', value: String(chart.meta.stats.monthsWithData ?? '—') },
       ];
       if (tiles) {
         stats = [
           chart.meta.usersMethod === 'ga4_monthly_unique' ? null : { label: 'Total', value: formatValue(tiles.total, unit) },
           { label: 'Monthly average', value: formatValue(tiles.average, unit) },
-          { label: chart.meta.lowerIsBetter ? 'Best month (lowest)' : 'Best month', value: tiles.best ? formatValue(tiles.best.value, unit) : '—', sub: tiles.best?.fullLabel },
+          { label: chart.meta.lowerIsBetter ? 'Best month (lowest)' : 'Best month', value: tiles.best ? formatValue(tiles.best.value, unit) : '—', sub: tiles.best?.fullLabelA || tiles.best?.fullLabel },
           {
             label: 'Last full month',
             value: tiles.last ? formatValue(tiles.last.value, unit) : '—',
-            sub: tiles.last ? `${tiles.last.fullLabel}${tiles.lastChange !== null && tiles.lastChange !== undefined ? ` · ${tiles.lastChange > 0 ? '+' : ''}${tiles.lastChange.toFixed(1)}% vs prior` : ''}` : undefined,
+            sub: tiles.last ? `${tiles.last.fullLabelA || tiles.last.fullLabel}${tiles.lastChange !== null && tiles.lastChange !== undefined ? ` · ${tiles.lastChange > 0 ? '+' : ''}${tiles.lastChange.toFixed(1)}% vs prior` : ''}` : undefined,
           },
         ].filter(Boolean);
       }
-      legend = [{ color, label: chart.meta.metricLabel }, ...(partial ? [{ color, label: 'Incomplete month', faded: true }] : [])];
+      legend = [
+        { color, label: periodB ? periodName(chart.meta.periodA) : chart.meta.metricLabel },
+        ...(periodB ? [{ color: PERIOD_B_COLOR, label: periodName(periodB) }] : []),
+        ...(partial ? [{ color, label: 'Incomplete month', faded: true }] : []),
+      ];
+      if (periodTotals) stats.unshift({ label: `${periodTotals.label}: change`, value: periodTotals.change === null ? '—' : `${periodTotals.change > 0 ? '+' : ''}${periodTotals.change.toFixed(1)}%`, sub: `${formatValue(periodTotals.a, unit)} vs ${formatValue(periodTotals.b, unit)}` });
     } else {
       details = [
         { label: 'Website', value: site ? `${site.name} (${site.domain})` : '—' },
@@ -760,6 +906,45 @@ export default function ChartsPage() {
             ))}
           </Select>
 
+          {mode === 'single' && (
+            <Select label="Compare with" value={periodCompare} onChange={handlePeriodCompareChange}>
+              {PERIOD_COMPARE.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </Select>
+          )}
+
+          {periodOn && (
+            <div className="sm:col-span-2 lg:col-span-5 -mt-1">
+              {periodCompare === 'custom' ? (
+                <div className="grid grid-cols-2 gap-3 max-w-md">
+                  <label className="block">
+                    <span className="block text-xs font-medium text-surface-700 mb-1.5">Compare from month</span>
+                    <input type="month" className={`input w-full ${cmpError ? 'input-error' : ''}`} value={cmpFrom} max={currentMonth} onChange={(e) => setCmpFrom(e.target.value)} />
+                  </label>
+                  <label className="block">
+                    <span className="block text-xs font-medium text-surface-700 mb-1.5">Compare to month</span>
+                    <input type="month" className={`input w-full ${cmpError ? 'input-error' : ''}`} value={cmpTo} max={currentMonth} onChange={(e) => setCmpTo(e.target.value)} />
+                  </label>
+                </div>
+              ) : null}
+              {cmpError ? (
+                <p className="text-2xs text-rose-600 mt-1">{cmpError}</p>
+              ) : rangeB ? (
+                <p className="text-2xs text-surface-500 mt-1.5 flex items-center gap-1.5 flex-wrap">
+                  <span className="w-2.5 h-2.5 rounded-sm" style={{ background: color }} /> {startDate} → {endDate}
+                  <span className="text-surface-300">vs</span>
+                  <span className="w-2.5 h-2.5 rounded-sm" style={{ background: PERIOD_B_COLOR }} /> {rangeB.startDate} → {rangeB.endDate}
+                  {monthCount(startDate, endDate) !== monthCount(rangeB.startDate, rangeB.endDate) && (
+                    <span className="text-amber-700">· the periods have different lengths, so months are paired in order</span>
+                  )}
+                </p>
+              ) : null}
+            </div>
+          )}
+
           {preset === 'custom' && (
             <div className="sm:col-span-2 lg:col-span-5">
               <div className="grid grid-cols-2 gap-3 max-w-md">
@@ -943,6 +1128,38 @@ export default function ChartsPage() {
         </div>
       )}
 
+      {/* Two periods side by side */}
+      {periodTotals && hasData && (
+        <div className="card p-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {[
+            [periodName(chart.meta.periodA), periodTotals.a, color, chart.meta.stats.monthsWithData],
+            [periodName(periodB), periodTotals.b, PERIOD_B_COLOR, periodB.stats.monthsWithData],
+          ].map(([name, v, c, months]) => (
+            <div key={name}>
+              <p className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-surface-400">
+                <span className="w-2.5 h-2.5 rounded-sm" style={{ background: c }} />
+                {name}
+              </p>
+              <p className="text-xl font-semibold text-surface-900 mt-1 tabular-nums">{formatValue(v, unit)}</p>
+              <p className="text-xs text-surface-500">
+                {periodTotals.label.toLowerCase()} · {months} months with data
+              </p>
+            </div>
+          ))}
+          <div>
+            <p className="text-2xs font-semibold uppercase tracking-wider text-surface-400">Change</p>
+            <p className="text-xl font-semibold mt-1">
+              <ChangeBadge value={periodTotals.change} lowerIsBetter={chart.meta.lowerIsBetter} />
+            </p>
+            <p className="text-xs text-surface-500">
+              {periodTotals.a !== null && periodTotals.b !== null
+                ? `${periodTotals.a - periodTotals.b > 0 ? '+' : ''}${formatValue(Math.round((periodTotals.a - periodTotals.b) * 100) / 100, unit)} vs ${periodName(periodB)}`
+                : 'Not enough data to compare'}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Summary tiles */}
       {tiles && hasData && (
         <div className={`grid grid-cols-2 gap-4 ${tiles.total !== null ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
@@ -958,14 +1175,14 @@ export default function ChartsPage() {
                 : `${chart.meta.stats.monthsWithData} months with data`
             }
           />
-          <StatTile label={chart.meta.lowerIsBetter ? 'Best month (lowest)' : 'Best month'} value={tiles.best ? formatValue(tiles.best.value, unit) : '—'} sub={tiles.best?.fullLabel} />
+          <StatTile label={chart.meta.lowerIsBetter ? 'Best month (lowest)' : 'Best month'} value={tiles.best ? formatValue(tiles.best.value, unit) : '—'} sub={tiles.best?.fullLabelA || tiles.best?.fullLabel} />
           <StatTile
             label="Last full month"
             value={tiles.last ? formatValue(tiles.last.value, unit) : '—'}
             sub={
               tiles.last ? (
                 <span className="inline-flex items-center gap-1">
-                  {tiles.last.fullLabel} · <ChangeBadge value={tiles.lastChange} lowerIsBetter={chart.meta.lowerIsBetter} /> vs prior
+                  {tiles.last.fullLabelA || tiles.last.fullLabel} · <ChangeBadge value={tiles.lastChange} lowerIsBetter={chart.meta.lowerIsBetter} /> vs prior
                 </span>
               ) : null
             }
@@ -1069,7 +1286,11 @@ export default function ChartsPage() {
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chart.rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }} barCategoryGap="20%" onClick={openMonth} style={{ cursor: 'pointer' }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={{ stroke: '#e2e8f0' }} />
+                {periodB ? (
+                  <XAxis dataKey="key" stroke="#94a3b8" tickLine={false} axisLine={{ stroke: '#e2e8f0' }} height={36} interval="preserveStartEnd" tick={<PeriodTick rows={chart.rows} />} />
+                ) : (
+                  <XAxis dataKey="label" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={{ stroke: '#e2e8f0' }} />
+                )}
                 <YAxis
                   yAxisId="left"
                   stroke="#94a3b8"
@@ -1095,7 +1316,10 @@ export default function ChartsPage() {
                   cursor={{ fill: '#f1f5f9' }}
                   content={
                     mode === 'single' ? (
-                      <ChartTooltip unit={unit} series={{ value: chart.meta.metricLabel }} />
+                      <ChartTooltip
+                        unit={unit}
+                        series={periodB ? { value: `${chart.meta.metricLabel} · ${periodName(chart.meta.periodA)}`, valueB: `${chart.meta.metricLabel} · ${periodName(periodB)}` } : { value: chart.meta.metricLabel }}
+                      />
                     ) : (
                       <ChartTooltip
                         units={Object.fromEntries(chart.meta.series.map((s) => [s.key, s.unit]))}
@@ -1105,11 +1329,32 @@ export default function ChartsPage() {
                   }
                 />
                 {mode === 'single' ? (
-                  <Bar yAxisId="left" dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
-                    {chart.rows.map((r) => (
-                      <Cell key={r.month} fill={color} fillOpacity={r.partial ? 0.45 : 1} />
-                    ))}
-                  </Bar>
+                  periodB ? (
+                    <>
+                      <Legend
+                        iconType="square"
+                        iconSize={10}
+                        wrapperStyle={{ fontSize: 12 }}
+                        formatter={(v) => (v === 'value' ? periodName(chart.meta.periodA) : periodName(periodB))}
+                      />
+                      <Bar yAxisId="left" dataKey="value" fill={color} radius={[4, 4, 0, 0]} maxBarSize={32}>
+                        {chart.rows.map((r) => (
+                          <Cell key={r.key} fill={color} fillOpacity={r.partial ? 0.45 : 1} />
+                        ))}
+                      </Bar>
+                      <Bar yAxisId="left" dataKey="valueB" fill={PERIOD_B_COLOR} radius={[4, 4, 0, 0]} maxBarSize={32}>
+                        {chart.rows.map((r) => (
+                          <Cell key={r.key} fill={PERIOD_B_COLOR} fillOpacity={r.partialB ? 0.45 : 1} />
+                        ))}
+                      </Bar>
+                    </>
+                  ) : (
+                    <Bar yAxisId="left" dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
+                      {chart.rows.map((r) => (
+                        <Cell key={r.month} fill={color} fillOpacity={r.partial ? 0.45 : 1} />
+                      ))}
+                    </Bar>
+                  )
                 ) : (
                   <>
                     <Legend
@@ -1149,7 +1394,19 @@ export default function ChartsPage() {
         <div className="card overflow-hidden">
           <table className="w-full text-sm">
             <thead className="bg-surface-50 text-xs text-surface-500 uppercase tracking-wider">
-              {mode === 'single' ? (
+              {mode === 'single' && periodB ? (
+                <tr>
+                  <th className="text-left font-semibold px-5 py-2.5">
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm" style={{ background: color }} />Month</span>
+                  </th>
+                  <th className="text-right font-semibold px-5 py-2.5">{chart.meta.metricLabel}</th>
+                  <th className="text-left font-semibold px-5 py-2.5">
+                    <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm" style={{ background: PERIOD_B_COLOR }} />Compared month</span>
+                  </th>
+                  <th className="text-right font-semibold px-5 py-2.5">{chart.meta.metricLabel}</th>
+                  <th className="text-right font-semibold px-5 py-2.5">Change</th>
+                </tr>
+              ) : mode === 'single' ? (
                 <tr>
                   <th className="text-left font-semibold px-5 py-2.5">Month</th>
                   <th className="text-right font-semibold px-5 py-2.5">{chart.meta.metricLabel}</th>
@@ -1178,7 +1435,28 @@ export default function ChartsPage() {
             </thead>
             <tbody className="divide-y divide-surface-100">
               {[...chart.rows].reverse().map((r) =>
-                mode === 'single' ? (
+                mode === 'single' && periodB ? (
+                  <tr
+                    key={r.key}
+                    className={r.month ? 'hover:bg-brand-50/40 cursor-pointer' : ''}
+                    onClick={r.month ? () => setDetailMonth(r.month) : undefined}
+                    title={r.month ? 'Open this month in detail' : undefined}
+                  >
+                    <td className="px-5 py-2.5 text-surface-800">
+                      {r.fullLabelA}
+                      {r.partial && <span className="badge-yellow ml-2">Partial</span>}
+                    </td>
+                    <td className="px-5 py-2.5 text-right tabular-nums font-medium">{formatValue(r.value, unit)}</td>
+                    <td className="px-5 py-2.5 text-surface-600">
+                      {r.fullLabelB}
+                      {r.partialB && <span className="badge-yellow ml-2">Partial</span>}
+                    </td>
+                    <td className="px-5 py-2.5 text-right tabular-nums text-surface-600">{formatValue(r.valueB, unit)}</td>
+                    <td className="px-5 py-2.5 text-right text-xs">
+                      <ChangeBadge value={r.vsB} lowerIsBetter={chart.meta.lowerIsBetter} />
+                    </td>
+                  </tr>
+                ) : mode === 'single' ? (
                   <tr key={r.month} className="hover:bg-brand-50/40 cursor-pointer" onClick={() => setDetailMonth(r.month)} title="Open this month in detail">
                     <td className="px-5 py-2.5 text-surface-800">
                       {r.fullLabel}
