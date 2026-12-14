@@ -14,6 +14,7 @@ import {
   Sparkles,
   FileText,
   Plug,
+  Radar,
   X,
 } from 'lucide-react';
 import { useEffectivePages } from '../../features/auth/useEffectivePages.js';
@@ -27,6 +28,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
     { name: 'Compare Tool', href: '/charts', icon: BarChart4 },
     { name: 'Insights', href: '/insights', icon: Lightbulb },
     { name: 'Content tracker', href: '/tracker', icon: ClipboardList },
+    { name: 'Own Tracking', href: '/site-tracking', icon: Radar },
     { name: 'Clients', href: '/clients', icon: Building2 },
     { name: 'Websites', href: '/websites', icon: Globe },
     { name: 'AI Assistant', href: '/ai-assistant', icon: Sparkles },

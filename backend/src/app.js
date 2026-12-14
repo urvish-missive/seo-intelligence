@@ -32,6 +32,8 @@ import syncRoutes from './modules/sync/sync.routes.js';
 import seoAnalysisRoutes from './modules/seo-analysis/routes/seo-analysis.routes.js';
 import aiRoutes from './modules/ai/routes/ai.routes.js';
 import reportRoutes from './modules/reports/routes/report.routes.js';
+import siteCollectorRoutes from './modules/siteTracking/collector.routes.js';
+import siteTrackingRoutes from './modules/siteTracking/siteTracking.routes.js';
 
 export function createApp() {
   const app = express();
@@ -48,6 +50,11 @@ export function createApp() {
       contentSecurityPolicy: env.NODE_ENV === 'production' ? undefined : false,
     })
   );
+
+  // ─── Own tracking script and collector ──────────────────────────────
+  // Called by visitors' browsers on client websites, so it has its own open
+  // CORS, body parser and rate limit (see modules/siteTracking/collector.routes.js)
+  app.use('/api/v1/t', siteCollectorRoutes);
 
   // ─── CORS ───────────────────────────────────────────────────────────
   // CORS_ORIGINS (or FRONTEND_URL) plus the public app addresses, e.g. the Vercel site
@@ -122,6 +129,7 @@ export function createApp() {
   app.use('/api/v1', syncRoutes);
   app.use('/api/v1', seoAnalysisRoutes);
   app.use('/api/v1', aiRoutes);
+  app.use('/api/v1', siteTrackingRoutes);
   app.use('/api/v1/workspaces/:workspaceId/reports', reportRoutes);
 
   // 404 handler

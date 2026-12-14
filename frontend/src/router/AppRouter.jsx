@@ -25,6 +25,7 @@ const IntegrationsPage = lazy(() => import('../pages/integrations/IntegrationsPa
 const AIAssistantPage = lazy(() => import('../pages/ai/AIAssistantPage.jsx'));
 const ReportsPage = lazy(() => import('../pages/reports/ReportsPage.jsx'));
 const ChartsPage = lazy(() => import('../pages/charts/ChartsPage.jsx'));
+const SiteTrackingPage = lazy(() => import('../pages/siteTracking/SiteTrackingPage.jsx'));
 const InsightsPage = lazy(() => import('../pages/insights/InsightsPage.jsx'));
 const ContentTrackerPage = lazy(() => import('../pages/tracker/ContentTrackerPage.jsx'));
 
@@ -107,6 +108,7 @@ export default function AppRouter() {
           <Route path="charts" element={<ChartsPage />} />
           <Route path="insights" element={<InsightsPage />} />
           <Route path="tracker" element={<ContentTrackerPage />} />
+          <Route path="site-tracking" element={<SiteTrackingPage />} />
           <Route path="selected-pages" element={<Navigate to="/tracker#selected-pages" replace />} />
         </Route>
 
