@@ -109,14 +109,27 @@ export class ClarityClientService {
         `Executing Clarity Data Export API request (numOfDays=${numOfDays}, dimensions=[${dimensions.join(', ')}])`
       );
 
-      const response = await this.http.get(this.baseUrl, {
-        params,
-        headers: {
-          Authorization: `Bearer ${apiToken.trim()}`,
-          Accept: 'application/json',
-        },
-        timeout: 20000,
-      });
+      const request = () =>
+        this.http.get(this.baseUrl, {
+          params,
+          headers: {
+            Authorization: `Bearer ${apiToken.trim()}`,
+            Accept: 'application/json',
+          },
+          timeout: 20000,
+        });
+
+      let response;
+      try {
+        response = await request();
+      } catch (first) {
+        // Clarity sometimes answers 500/502/503 for a moment; try once more
+        // after a short pause (a 4xx is never retried, so no quota is wasted)
+        if (!(first.response?.status >= 500)) throw first;
+        logger.warn(`Clarity returned HTTP ${first.response.status}; retrying once in 3 s`);
+        await new Promise((r) => setTimeout(r, 3000));
+        response = await request();
+      }
 
       return response.data;
     } catch (err) {
@@ -159,8 +172,9 @@ export class ClarityClientService {
           `Invalid Microsoft Clarity request parameters: ${data?.message || 'Check numOfDays and dimensions.'}`
         );
       }
+      const detail = typeof data === 'string' ? data.slice(0, 160) : data?.message || data?.error?.message || data?.error || '';
       throw new AppError(
-        `Microsoft Clarity service error (HTTP ${status}). Please try again later.`,
+        `Microsoft Clarity's server returned an error (HTTP ${status})${detail && typeof detail === 'string' ? `: ${detail}` : ''}. This is on Clarity's side; please try again in a few minutes. If it keeps happening for this website only, re-create the Clarity API token in Clarity → Settings → Data Export and save it again here.`,
         status >= 500 ? 502 : status
       );
     }
