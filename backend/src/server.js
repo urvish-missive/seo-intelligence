@@ -128,8 +128,15 @@ function start() {
     startSyncWorker();
     startAnalysisWorker();
     startReportWorker();
-    await syncSchedulerService.initScheduler();
-    startNotificationScheduler();
+    // BACKGROUND_SCHEDULES=off (for a local copy): no automatic syncs or client
+    // emails, so it never uses the live site's API quotas or emails clients.
+    // Manual syncs and reports still work.
+    if (String(process.env.BACKGROUND_SCHEDULES || '').toLowerCase() === 'off') {
+      logger.info('Automatic syncs and client emails are off (BACKGROUND_SCHEDULES=off)');
+    } else {
+      await syncSchedulerService.initScheduler();
+      startNotificationScheduler();
+    }
   })().catch((err) => logger.error('Background startup failed', { error: err.message, stack: err.stack }));
 }
 
