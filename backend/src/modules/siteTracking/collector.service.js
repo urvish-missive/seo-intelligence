@@ -172,7 +172,12 @@ export async function collect(rawBody, { userAgent, origin }) {
   // "Last data received", written at most once a minute per website
   if (!site.seenAt || now - site.seenAt > 60000) {
     site.seenAt = now.getTime();
-    prisma.$executeRaw`UPDATE site_tracking_keys SET lastSeenAt = ${now} WHERE websiteId = ${site.websiteId}`.catch(() => {});
+    try {
+      await prisma.$executeRaw`UPDATE site_tracking_keys SET lastSeenAt = ${now} WHERE websiteId = ${site.websiteId}`;
+    } catch (err) {
+      site.seenAt = 0;
+      logger.warn(`Own tracking: could not update last seen: ${err.message}`);
+    }
   }
   cleanupOld().catch((err) => logger.warn(`Own tracking cleanup failed: ${err.message}`));
   return { ok: true };

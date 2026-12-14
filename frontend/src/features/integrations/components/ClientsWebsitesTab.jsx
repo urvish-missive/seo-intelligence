@@ -5,7 +5,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, Pencil, Archive, ExternalLink, Download, RefreshCw, Unlink, Link2, Building2 } from 'lucide-react';
+import { Plus, Search, Pencil, Archive, ExternalLink, Download, RefreshCw, Unlink, Link2, Building2, Radar } from 'lucide-react';
 import Modal from '../../../components/common/Modal.jsx';
 import { useConfirm } from '../../../components/common/ConfirmDialog.jsx';
 import { useGetClientsQuery, useCreateClientMutation } from '../../clients/clientsApi.js';
@@ -17,6 +17,8 @@ import ClarityMapModal from './ClarityMapModal.jsx';
 import BingConnectModal from './BingConnectModal.jsx';
 import ManualSyncModal from './ManualSyncModal.jsx';
 import ClaritySyncModal from './ClaritySyncModal.jsx';
+import { useGetSiteTrackingStatusQuery } from '../../siteTracking/siteTrackingApi.js';
+import OwnTrackingConnectModal, { ownTrackingState } from '../../siteTracking/OwnTrackingConnectModal.jsx';
 import { TOOLS, toolOf, isLive, timeAgo, accountLabel, StatusPill, ToolIcon, errorText } from './integrationUi.jsx';
 
 // ─── Client / website forms ─────────────────────────────────────────────────
@@ -157,6 +159,37 @@ function ToolDialog({ website, type, onClose, onConnect, onImport, onDisconnect 
   );
 }
 
+// Own Tracking cell: our own script on the website (not an outside account)
+function OwnTrackingCell({ status, onClick }) {
+  const state = ownTrackingState(status);
+  const styles = {
+    live: 'border-surface-200 bg-white hover:border-brand-300 hover:bg-brand-50/40',
+    stale: 'border-amber-200 bg-amber-50/50 hover:border-amber-300',
+    paused: 'border-surface-200 bg-surface-50 hover:border-brand-300',
+    none: 'border-dashed border-surface-300 hover:border-brand-400 hover:bg-brand-50/40',
+  }[state];
+  return (
+    <button type="button" onClick={onClick} className={`w-full text-left rounded-lg border px-2.5 py-2 transition-colors ${styles}`}>
+      {state === 'none' ? (
+        <span className="flex items-center gap-1 text-xs font-medium text-brand-700">
+          <Plus className="w-3.5 h-3.5" />
+          Connect
+        </span>
+      ) : (
+        <>
+          <span className={`flex items-center gap-1.5 text-xs font-medium ${state === 'live' ? 'text-emerald-700' : state === 'stale' ? 'text-amber-800' : 'text-surface-600'}`}>
+            <span className={`w-1.5 h-1.5 rounded-full ${state === 'live' ? 'bg-emerald-500' : state === 'stale' ? 'bg-amber-500' : 'bg-surface-400'}`} />
+            {state === 'live' ? 'Receiving data' : state === 'stale' ? 'No recent data' : 'Paused'}
+          </span>
+          <span className="block text-2xs text-surface-500 truncate">
+            {state === 'live' ? `${status.pageviews24h.toLocaleString()} views · 24h` : `Last ${timeAgo(status.lastSeenAt)}`}
+          </span>
+        </>
+      )}
+    </button>
+  );
+}
+
 // ─── Tab ────────────────────────────────────────────────────────────────────
 
 export default function ClientsWebsitesTab({ workspaceId, websites, refetchWebsites, onNotice }) {
@@ -170,6 +203,9 @@ export default function ClientsWebsitesTab({ workspaceId, websites, refetchWebsi
   const [unmapClarity] = useUnmapWebsiteFromClarityMutation();
   const [importBing] = useImportBingMutation();
   const [disconnectBing] = useDisconnectBingMutation();
+  const ownStatusQ = useGetSiteTrackingStatusQuery(workspaceId, { skip: !workspaceId, pollingInterval: 30000 });
+  const ownStatus = useMemo(() => new Map((ownStatusQ.data?.data || []).map((r) => [r.websiteId, r])), [ownStatusQ.data]);
+  const [ownTarget, setOwnTarget] = useState(null); // website for the Own Tracking dialog
 
   const [search, setSearch] = useState('');
   const [toolTarget, setToolTarget] = useState(null); // { websiteId, type }
@@ -315,13 +351,14 @@ export default function ClientsWebsitesTab({ workspaceId, websites, refetchWebsi
               <p className="px-5 py-4 text-sm text-surface-500">No websites for this client yet.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm table-fixed min-w-[640px]">
+                <table className="w-full text-sm table-fixed min-w-[760px]">
                   <colgroup>
-                    <col className="w-[22%]" />
+                    <col className="w-[20%]" />
                     {TOOLS.map((t) => (
-                      <col key={t.type} className="w-[16.5%]" />
+                      <col key={t.type} />
                     ))}
-                    <col className="w-[12%]" />
+                    <col />
+                    <col className="w-[10%]" />
                   </colgroup>
                   <thead className="text-2xs text-surface-500 uppercase tracking-wider">
                     <tr>
@@ -331,6 +368,12 @@ export default function ClientsWebsitesTab({ workspaceId, websites, refetchWebsi
                           {t.short}
                         </th>
                       ))}
+                      <th className="text-left font-semibold px-1.5 py-2 truncate" title="Our own tracking script on the website">
+                        <span className="inline-flex items-center gap-1">
+                          <Radar className="w-3 h-3" />
+                          Own Tracking
+                        </span>
+                      </th>
                       <th className="px-5 py-2" />
                     </tr>
                   </thead>
@@ -352,6 +395,9 @@ export default function ClientsWebsitesTab({ workspaceId, websites, refetchWebsi
                             />
                           </td>
                         ))}
+                        <td className="px-1.5 py-3 align-top">
+                          <OwnTrackingCell status={ownStatus.get(w.id)} onClick={() => setOwnTarget(w)} />
+                        </td>
                         <td className="pl-2 pr-4 py-3 align-top text-right whitespace-nowrap">
                           <button
                             type="button"
@@ -416,6 +462,22 @@ export default function ClientsWebsitesTab({ workspaceId, websites, refetchWebsi
         <ManualSyncModal isOpen onClose={closeAll} workspaceId={workspaceId} websiteId={target.id} integrationType={toolTarget.type} />
       )}
       {step === 'import' && target && toolTarget.type === 'CLARITY' && <ClaritySyncModal isOpen onClose={closeAll} workspaceId={workspaceId} websiteId={target.id} />}
+
+      {/* Own Tracking: install steps with a live check */}
+      {ownTarget && (
+        <OwnTrackingConnectModal
+          workspaceId={workspaceId}
+          website={ownTarget}
+          onClose={() => {
+            setOwnTarget(null);
+            ownStatusQ.refetch();
+          }}
+          onConnected={() => {
+            ownStatusQ.refetch();
+            onNotice({ tone: 'good', text: `Own Tracking is receiving data from ${ownTarget.domain}.` });
+          }}
+        />
+      )}
 
       {/* Add client */}
       <FormDialog

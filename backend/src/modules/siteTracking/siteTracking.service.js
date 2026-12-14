@@ -82,6 +82,17 @@ export const siteTrackingService = {
     };
   },
 
+  /** Own tracking status of every website in the workspace (for the Integrations table). */
+  async listStatus(workspaceId) {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const rows = await prisma.$queryRaw`
+      SELECT k.websiteId, k.enabled, k.lastSeenAt,
+        (SELECT COUNT(*) FROM site_pageviews p WHERE p.websiteId = k.websiteId AND p.updatedAt >= ${since}) AS pageviews24h
+      FROM site_tracking_keys k JOIN websites w ON w.id = k.websiteId
+      WHERE w.workspaceId = ${workspaceId}`;
+    return rows.map((r) => ({ websiteId: r.websiteId, enabled: !!r.enabled, lastSeenAt: r.lastSeenAt, pageviews24h: n(r.pageviews24h) }));
+  },
+
   async updateSetup(workspaceId, websiteId, { enabled, anyHost, regenerate }) {
     await website(workspaceId, websiteId);
     const k = await keyRow(websiteId);

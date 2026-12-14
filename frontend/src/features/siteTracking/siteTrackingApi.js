@@ -7,6 +7,10 @@ const base = (workspaceId, websiteId) => `/workspaces/${workspaceId}/websites/${
 
 export const siteTrackingApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
+    getSiteTrackingStatus: builder.query({
+      query: (workspaceId) => `/workspaces/${workspaceId}/site-tracking/status`,
+      providesTags: ['WebsiteAnalytics'],
+    }),
     getSiteTrackingSetup: builder.query({
       query: ({ workspaceId, websiteId }) => `${base(workspaceId, websiteId)}/setup`,
       providesTags: ['WebsiteAnalytics'],
@@ -27,6 +31,7 @@ export const siteTrackingApi = baseApi.injectEndpoints({
 });
 
 export const {
+  useGetSiteTrackingStatusQuery,
   useGetSiteTrackingSetupQuery,
   useUpdateSiteTrackingSetupMutation,
   useGetSiteTrackingReportQuery,

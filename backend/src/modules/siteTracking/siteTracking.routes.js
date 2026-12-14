@@ -20,6 +20,7 @@ const wrap = (fn) => async (req, res, next) => {
 };
 const p = (req) => [req.params.workspaceId, req.params.websiteId];
 
+router.get('/workspaces/:workspaceId/site-tracking/status', ...view, wrap((req) => siteTrackingService.listStatus(req.params.workspaceId)));
 router.get(`${base}/setup`, ...view, wrap((req) => siteTrackingService.getSetup(...p(req), req)));
 router.patch(
   `${base}/setup`,
