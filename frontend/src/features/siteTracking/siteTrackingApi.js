@@ -20,7 +20,12 @@ export const siteTrackingApi = baseApi.injectEndpoints({
       invalidatesTags: ['WebsiteAnalytics'],
     }),
     getSiteTrackingReport: builder.query({
-      query: ({ workspaceId, websiteId, startDate, endDate }) => ({ url: `${base(workspaceId, websiteId)}/report`, params: { startDate, endDate } }),
+      // Optional: interval (day | week | month) and filters (channel, device, page…) as extra params
+      query: ({ workspaceId, websiteId, ...params }) => ({ url: `${base(workspaceId, websiteId)}/report`, params }),
+      providesTags: ['WebsiteAnalytics'],
+    }),
+    getSiteTrackingFilters: builder.query({
+      query: ({ workspaceId, websiteId, startDate, endDate }) => ({ url: `${base(workspaceId, websiteId)}/filters`, params: { startDate, endDate } }),
       providesTags: ['WebsiteAnalytics'],
     }),
     getSiteTrackingLive: builder.query({
@@ -36,6 +41,7 @@ export const {
   useUpdateSiteTrackingSetupMutation,
   useGetSiteTrackingReportQuery,
   useGetSiteTrackingLiveQuery,
+  useGetSiteTrackingFiltersQuery,
 } = siteTrackingApi;
 
 export const pluginZipUrl = (workspaceId, websiteId) => `${base(workspaceId, websiteId)}/wordpress-plugin.zip`;
