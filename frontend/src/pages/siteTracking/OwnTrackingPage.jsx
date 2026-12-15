@@ -970,10 +970,10 @@ export default function OwnTrackingPage() {
         </div>
       </div>
 
-      {/* Controls: dates, interval, compare, filters (one row above the charts) */}
+      {/* Controls: dates, grouping, compare, then filters (above the sections) */}
       {section !== 'setup' && (
-        <div className="card p-3 space-y-3 sticky top-0 z-20">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="card px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <div className="inline-flex rounded-lg border border-surface-200 p-0.5 bg-surface-50">
               {PRESETS.map((p) => (
                 <button
@@ -988,31 +988,32 @@ export default function OwnTrackingPage() {
             </div>
             {preset === 'custom' && (
               <div className="flex items-center gap-1.5">
-                <input type="date" className="input text-xs py-1" value={from} max={to} onChange={(e) => set({ from: e.target.value })} aria-label="From" />
+                <input type="date" className="input !w-auto inline-block text-xs py-1 px-2" value={from} max={to} onChange={(e) => set({ from: e.target.value })} aria-label="From" />
                 <span className="text-surface-400 text-xs">→</span>
-                <input type="date" className="input text-xs py-1" value={to} min={from} max={today} onChange={(e) => set({ to: e.target.value })} aria-label="To" />
+                <input type="date" className="input !w-auto inline-block text-xs py-1 px-2" value={to} min={from} max={today} onChange={(e) => set({ to: e.target.value })} aria-label="To" />
               </div>
             )}
-            <select className="input text-xs py-1" value={interval} onChange={(e) => set({ interval: e.target.value })} aria-label="Group by">
+            <span className="hidden sm:block h-5 w-px bg-surface-200" aria-hidden="true" />
+            <select className="input !w-auto inline-block text-xs py-1 pl-2 pr-7" value={interval} onChange={(e) => set({ interval: e.target.value })} aria-label="Group by">
               <option value="">Group: auto</option>
               <option value="day">By day</option>
               <option value="week">By week</option>
               <option value="month">By month</option>
             </select>
-            <label className="inline-flex items-center gap-1.5 text-xs text-surface-700">
-              <input type="checkbox" checked={compare} onChange={(e) => set({ compare: e.target.checked ? null : '0' })} />
+            <label className="inline-flex items-center gap-1.5 text-xs text-surface-700 cursor-pointer select-none">
+              <input type="checkbox" className="rounded border-surface-300 text-brand-600 focus:ring-brand-500" checked={compare} onChange={(e) => set({ compare: e.target.checked ? null : '0' })} />
               Compare with previous period
             </label>
             <div className="flex-1" />
             {reportQ.isFetching && <Loader2 className="w-4 h-4 animate-spin text-surface-400" />}
             {r && (
-              <span className="text-2xs text-surface-500">
+              <span className="text-2xs text-surface-500 whitespace-nowrap">
                 {r.range.startDate} → {r.range.endDate} · {r.range.days} days · {r.website.timezone}
               </span>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Filter className="w-3.5 h-3.5 text-surface-400" />
+          <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-surface-100">
+            <Filter className="w-3.5 h-3.5 text-surface-400" aria-hidden="true" />
             {activeFilters.map(([k, v]) => (
               <span key={k} className="inline-flex items-center gap-1 rounded-full bg-brand-50 border border-brand-200 text-brand-800 text-xs pl-2.5 pr-1 py-0.5">
                 <span className="text-brand-600">{filterLabel(k)}:</span>
