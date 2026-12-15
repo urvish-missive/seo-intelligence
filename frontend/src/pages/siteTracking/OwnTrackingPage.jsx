@@ -210,6 +210,46 @@ function Kpi({ label, value, change, lowerIsBetter, active, onClick, help, icon:
 const tooltipStyle = { fontSize: 12, borderRadius: 8, border: '1px solid #e2e8f0', boxShadow: '0 4px 12px rgba(15,23,42,.08)' };
 const axisProps = { fontSize: 11, stroke: '#94a3b8', tickLine: false };
 
+/** Skip the periods before the first data (e.g. before tracking was installed). */
+function trimLeading(rows, hasData) {
+  const i = rows.findIndex(hasData);
+  return i <= 0 ? { rows, startedOn: null } : { rows: rows.slice(i), startedOn: rows[i].date };
+}
+
+const StartedNote = ({ date, interval }) =>
+  date ? <p className="text-2xs text-surface-400 mt-2">Tracking data starts on {shortDate(date, interval)}; earlier days in this period had no visits recorded.</p> : null;
+
+/** Tooltip for stacked charts: coloured rows (largest first), zeros left out, and a total. */
+function StackTooltip({ active, payload, label, interval }) {
+  if (!active || !payload?.length) return null;
+  const rows = payload.filter((p) => Number(p.value) > 0).sort((a, b) => b.value - a.value);
+  const total = rows.reduce((a, p) => a + Number(p.value), 0);
+  return (
+    <div className="bg-white rounded-lg border border-surface-200 shadow-md px-3 py-2 text-xs min-w-[160px]">
+      <div className="font-semibold text-surface-900 mb-1">{shortDate(label, interval)}</div>
+      {rows.length === 0 ? (
+        <div className="text-surface-400">No visits</div>
+      ) : (
+        <>
+          {rows.map((p) => (
+            <div key={p.dataKey} className="flex items-center gap-2 py-0.5">
+              <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: p.color || p.payload?.fill }} />
+              <span className="text-surface-600 flex-1">{p.name}</span>
+              <span className="tabular-nums font-medium text-surface-900">{num(p.value)}</span>
+            </div>
+          ))}
+          {rows.length > 1 && (
+            <div className="flex justify-between border-t border-surface-100 mt-1 pt-1">
+              <span className="text-surface-500">Total</span>
+              <span className="tabular-nums font-semibold text-surface-900">{num(total)}</span>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Horizontal bars; click a row to filter by it. */
 function BarList({ rows, valueKey = 'sessions', valueLabel = 'Sessions', onPick, format = num, nameFormat, limit = 8, color = SERIES[0], extra }) {
   const [all, setAll] = useState(false);
@@ -532,7 +572,10 @@ function AddFilter({ options, active, onAdd }) {
 
 function TrendCard({ r, metric, setMetric, compare, title = 'Trend', chartType, setChartType }) {
   const m = METRICS.find((x) => x.key === metric) || METRICS[0];
-  const data = r.trend.map((p, i) => ({ date: p.date, current: p[m.key], previous: r.trendPrevious[i]?.[m.key] ?? null, prevDate: r.trendPrevious[i]?.date }));
+  const { rows: data, startedOn } = trimLeading(
+    r.trend.map((p, i) => ({ date: p.date, current: p[m.key], previous: r.trendPrevious[i]?.[m.key] ?? null, prevDate: r.trendPrevious[i]?.date, sessions: p.sessions })),
+    (row) => row.sessions > 0 || (compare && row.previous)
+  );
   const Chart = chartType === 'bar' ? BarChart : chartType === 'line' ? LineChart : AreaChart;
   return (
     <Card
@@ -596,12 +639,13 @@ function TrendCard({ r, metric, setMetric, compare, title = 'Trend', chartType, 
           </Chart>
         </ResponsiveContainer>
       </div>
+      <StartedNote date={startedOn} interval={r.interval} />
     </Card>
   );
 }
 
 function ChannelTrend({ r }) {
-  const { data, channels } = useMemo(() => {
+  const { data, channels, startedOn } = useMemo(() => {
     const totals = new Map();
     for (const x of r.channelTrend) totals.set(x.channel, (totals.get(x.channel) || 0) + x.sessions);
     const top = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([c]) => c);
@@ -612,34 +656,39 @@ function ChannelTrend({ r }) {
       const row = byDate.get(x.date);
       if (row) row[shown.includes(x.channel) ? x.channel : 'Other'] += x.sessions;
     }
-    return { data: [...byDate.values()], channels: names };
+    const all = [...byDate.values()];
+    const trimmed = trimLeading(all, (row) => names.some((c) => row[c] > 0));
+    return { data: trimmed.rows, channels: names, startedOn: trimmed.startedOn };
   }, [r]);
   if (!channels.length) return <p className="text-xs text-surface-400 py-4">No data for this selection.</p>;
   return (
-    <div className="h-72">
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={data} margin={{ top: 5, right: 8, left: 0, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-          <XAxis dataKey="date" {...axisProps} tickFormatter={(d) => shortDate(d, r.interval)} minTickGap={24} />
-          <YAxis {...axisProps} axisLine={false} width={40} allowDecimals={false} />
-          <Tooltip contentStyle={tooltipStyle} labelFormatter={(d) => shortDate(d, r.interval)} />
-          <Legend wrapperStyle={{ fontSize: 12 }} />
-          {channels.map((c, i) => (
-            <Area
-              key={c}
-              type="monotone"
-              dataKey={c}
-              stackId="1"
-              stroke="#fff"
-              strokeWidth={1}
-              fill={c === 'Other' ? OTHER : colorFor(c, i)}
-              fillOpacity={0.9}
-              isAnimationActive={false}
-            />
-          ))}
-        </AreaChart>
-      </ResponsiveContainer>
-    </div>
+    <>
+      <div className="h-72">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 5, right: 8, left: 0, bottom: 0 }} barCategoryGap={data.length > 40 ? '10%' : '25%'}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+            <XAxis dataKey="date" {...axisProps} tickFormatter={(d) => shortDate(d, r.interval)} minTickGap={24} />
+            <YAxis {...axisProps} axisLine={false} width={40} allowDecimals={false} />
+            <Tooltip cursor={{ fill: '#f8fafc' }} content={<StackTooltip interval={r.interval} />} />
+            <Legend wrapperStyle={{ fontSize: 12 }} />
+            {channels.map((c, i) => (
+              <Bar
+                key={c}
+                dataKey={c}
+                name={c}
+                stackId="1"
+                fill={c === 'Other' ? OTHER : colorFor(c, i)}
+                stroke="#fff"
+                strokeWidth={1}
+                radius={i === channels.length - 1 ? [3, 3, 0, 0] : 0}
+                isAnimationActive={false}
+              />
+            ))}
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <StartedNote date={startedOn} interval={r.interval} />
+    </>
   );
 }
 
