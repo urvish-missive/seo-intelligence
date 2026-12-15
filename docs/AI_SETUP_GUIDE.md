@@ -112,3 +112,55 @@ Workspace administrators can customize the active model, temperature, and contex
 ### 3. Out of Memory (OOM) / CUDA Error
 - If your GPU lacks VRAM, Ollama will automatically fall back to CPU inference.
 - To reduce memory footprint, switch to `qwen2.5:7b` in workspace settings.
+
+---
+
+## 7. AI summary in client emails on the live server
+
+The daily, weekly and monthly client emails start with an AI summary. The live
+server (Hostinger) cannot run Ollama itself, so it calls an Ollama on another
+machine that is always on. If that machine can't be reached, the email still goes
+out with the standard summary; the log then says
+`AI summary unavailable for <client>, using the standard summary`.
+
+### What the machine needs
+- Always on, at least on Monday morning in each client's time zone (weekly emails),
+  and every morning if daily emails are on.
+- At least 8 GB of free memory for `qwen2.5:7b`. A summary takes about 1–3 minutes
+  on an ordinary PC without a graphics card.
+- Ollama installed and the model pulled: `ollama pull qwen2.5:7b`.
+
+### Make it reachable safely (never open port 11434 to the internet)
+
+**Option A: Cloudflare Tunnel (a PC in the office, no open ports)**
+1. Install `cloudflared` on that machine and create a tunnel to `http://localhost:11434`
+   with a hostname such as `ollama.missive.digital`.
+2. In Cloudflare Zero Trust, protect that hostname with an Access application whose
+   only policy is a **Service Token**. Copy the token's Client ID and Secret.
+3. On the live server's environment set:
+   ```
+   OLLAMA_BASE_URL=https://ollama.missive.digital
+   OLLAMA_CF_ACCESS_CLIENT_ID=<client id>
+   OLLAMA_CF_ACCESS_CLIENT_SECRET=<client secret>
+   ```
+
+**Option B: a small server (VPS) with a reverse proxy**
+1. Run Ollama on the VPS, listening on localhost only.
+2. Put Caddy or nginx in front with HTTPS and require the header
+   `Authorization: Bearer <long random key>`.
+3. On the live server set `OLLAMA_BASE_URL=https://<your host>` and
+   `OLLAMA_API_KEY=<the same key>`.
+
+If a workspace has its own Ollama URL under AI settings, that URL is used instead
+of `OLLAMA_BASE_URL` (the key/token above is still sent).
+
+### Other settings
+- `OLLAMA_EMAIL_TIMEOUT_MS`: how long a scheduled email waits for the AI (default 180000 = 3 min).
+  It tries twice, 20 s apart, before using the standard summary. Preview and Send now
+  try once for up to 90 s, so the page doesn't time out.
+- `OLLAMA_MODEL`: model name (default `qwen2.5:7b`).
+
+### Check it works
+After restarting the backend, open **Preview** in a client's email settings (or use
+Send now with your own address), or watch the log on the next run: the summary card says **✦ AI summary** when the AI
+wrote it, and just **Summary** when the standard one was used.

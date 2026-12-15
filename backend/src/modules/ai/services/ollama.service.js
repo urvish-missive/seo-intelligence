@@ -6,6 +6,22 @@ import axios from 'axios';
 import { OLLAMA_DEFAULTS } from '../config/ollama.config.js';
 import logger from '../../../utils/logger.js';
 
+/**
+ * Login for an Ollama on another machine (behind a proxy or Cloudflare Tunnel),
+ * so it is never open to the whole internet. Set in the server's environment:
+ *   OLLAMA_API_KEY                  sent as "Authorization: Bearer <key>"
+ *   OLLAMA_CF_ACCESS_CLIENT_ID/SECRET  Cloudflare Access service token
+ */
+function authHeaders() {
+  const h = {};
+  if (process.env.OLLAMA_API_KEY) h.Authorization = `Bearer ${process.env.OLLAMA_API_KEY}`;
+  if (process.env.OLLAMA_CF_ACCESS_CLIENT_ID && process.env.OLLAMA_CF_ACCESS_CLIENT_SECRET) {
+    h['CF-Access-Client-Id'] = process.env.OLLAMA_CF_ACCESS_CLIENT_ID;
+    h['CF-Access-Client-Secret'] = process.env.OLLAMA_CF_ACCESS_CLIENT_SECRET;
+  }
+  return h;
+}
+
 export class OllamaService {
   constructor(config = {}) {
     this.baseUrl = config.baseUrl || OLLAMA_DEFAULTS.BASE_URL;
@@ -18,11 +34,11 @@ export class OllamaService {
   /**
    * Helper to create an axios client for a given base URL.
    */
-  getClient(customUrl = null) {
+  getClient(customUrl = null, timeout = null) {
     return axios.create({
       baseURL: customUrl || this.baseUrl,
-      timeout: this.timeout,
-      headers: { 'Content-Type': 'application/json' },
+      timeout: timeout || this.timeout,
+      headers: { 'Content-Type': 'application/json', ...authHeaders() },
     });
   }
 
@@ -113,7 +129,7 @@ export class OllamaService {
     const temperature = options.temperature ?? this.temperature;
     const numCtx = options.numCtx || this.numCtx;
 
-    const client = this.getClient(url);
+    const client = this.getClient(url, options.timeout);
 
     try {
       const response = await client.post('/api/chat', {

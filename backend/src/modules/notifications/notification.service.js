@@ -379,7 +379,7 @@ function ruleSummary(sites, periodLabel) {
   return { headline, wins: wins.slice(0, 5), watch: watch.slice(0, 5), actions: [], source: 'rules' };
 }
 
-async function aiSummary(workspaceId, clientName, periodLabel, sites) {
+async function aiSummary(workspaceId, clientName, periodLabel, sites, { patient = false } = {}) {
   const facts = buildFacts(clientName, periodLabel, sites);
   if (!facts.length) return null;
   try {
@@ -391,24 +391,34 @@ async function aiSummary(workspaceId, clientName, periodLabel, sites) {
       'Return JSON only: {"headline": "one sentence", "wins": ["..."], "watch": ["..."], "actions": ["..."]}',
       'wins = good news (2-4), watch = drops or risks (0-4), actions = practical next steps that follow from the facts (2-4). One short sentence each.',
     ].join('\n');
-    // Don't hold up an email for long if the AI server is slow or unreachable
-    const res = await Promise.race([
+    // The AI may run on another, slower machine. Scheduled emails wait longer
+    // (OLLAMA_EMAIL_TIMEOUT_MS, default 3 minutes) and try twice; a Preview or
+    // Send now click tries once for up to 90 s so the page doesn't time out.
+    const limit = patient ? Number(process.env.OLLAMA_EMAIL_TIMEOUT_MS) || 180000 : 90000;
+    const ask = () =>
       ollamaService.chat(
         [
           { role: 'system', content: system },
           { role: 'user', content: `FACTS:\n${facts.map((f) => `${f.id}: ${f.text}`).join('\n')}` },
         ],
-        { ...opts, format: 'json', temperature: 0.2 }
-      ),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('AI took longer than 60 seconds')), 60000).unref?.()),
-    ]);
+        { ...opts, format: 'json', temperature: 0.2, timeout: limit }
+      );
+    let res;
+    try {
+      res = await ask();
+    } catch (first) {
+      if (!patient) throw first;
+      logger.info(`[Notifications] AI summary: first try failed (${first.message}); trying again in 20 s`);
+      await new Promise((r) => setTimeout(r, 20000));
+      res = await ask();
+    }
     const json = JSON.parse(res.content || '{}');
     const headline = keepTrue([json.headline], facts)[0];
     const out = { headline, wins: keepTrue(json.wins, facts).slice(0, 4), watch: keepTrue(json.watch, facts).slice(0, 4), actions: keepTrue(json.actions, facts).slice(0, 4), source: 'ai' };
     if (!out.headline || (!out.wins.length && !out.watch.length)) return null;
     return out;
   } catch (err) {
-    logger.info(`[Notifications] AI summary unavailable, using the standard summary: ${err.message}`);
+    logger.warn(`[Notifications] AI summary unavailable for ${clientName}, using the standard summary: ${err.message}`);
     return null;
   }
 }
@@ -431,7 +441,7 @@ function summaryCard(sum) {
 }
 
 /** Build the overview email for a client and period (no sending). */
-export async function buildReport(workspaceId, clientId, period, today = null, { ai = true } = {}) {
+export async function buildReport(workspaceId, clientId, period, today = null, { ai = true, patient = false } = {}) {
   const client = await loadClient(workspaceId, clientId);
   const now = today || localNow(client.timezone).date;
   const r = periodRanges(period, now);
@@ -451,7 +461,7 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
     sites.push({ ...w, cur, prev, countries, pages, series });
   }
 
-  const sum = (ai && (await aiSummary(workspaceId, client.name, r.label, sites))) || ruleSummary(sites, r.label);
+  const sum = (ai && (await aiSummary(workspaceId, client.name, r.label, sites, { patient }))) || ruleSummary(sites, r.label);
 
   let body = `<div style="font-size:14px;color:#475569;margin-bottom:16px;">${r.label} overview for <strong style="color:#0f172a;">${escapeHtml(client.name)}</strong>: ${escapeHtml(rangeText(r.cur))}, compared with ${escapeHtml(rangeText(r.prev))}.</div>`;
   body += summaryCard(sum) + gap(20);
@@ -700,7 +710,7 @@ export async function runNotificationCycle() {
       }
       for (const [period, field] of due) {
         try {
-          const report = await buildReport(client.workspaceId, client.id, period, now.date);
+          const report = await buildReport(client.workspaceId, client.id, period, now.date, { patient: true });
           const res = await emailService.sendHtmlEmail({ workspaceId: client.workspaceId, to: parseList(s.recipients).join(', '), subject: report.subject, html: report.html, text: report.text });
           if (res.sent) {
             await prisma.clientNotificationSetting.update({ where: { id: s.id }, data: { [field]: report.periodKey } });
