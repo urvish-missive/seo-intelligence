@@ -15,7 +15,6 @@ import {
   FileText,
   Plug,
   Radar,
-  LineChart,
   X,
 } from 'lucide-react';
 import { useEffectivePages } from '../../features/auth/useEffectivePages.js';
@@ -30,7 +29,6 @@ export default function Sidebar({ isOpen = false, onClose }) {
     { name: 'Insights', href: '/insights', icon: Lightbulb },
     { name: 'Content tracker', href: '/tracker', icon: ClipboardList },
     { name: 'Own Tracking', href: '/site-tracking', icon: Radar },
-    { name: 'Own Analytics', href: '/own-analytics', icon: LineChart },
     { name: 'Clients', href: '/clients', icon: Building2 },
     { name: 'Websites', href: '/websites', icon: Globe },
     { name: 'AI Assistant', href: '/ai-assistant', icon: Sparkles },

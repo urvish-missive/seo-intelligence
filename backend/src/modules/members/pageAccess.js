@@ -2,7 +2,7 @@
 // App pages a member can be limited to. Keys match the frontend's page list.
 
 export const APP_PAGES = [
-  'overview', 'charts', 'insights', 'tracker', 'selected-pages', 'site-tracking', 'own-analytics', 'clients', 'websites',
+  'overview', 'charts', 'insights', 'tracker', 'selected-pages', 'site-tracking', 'clients', 'websites',
   'ai-assistant', 'reports', 'integrations', 'members',
 ];
 
@@ -11,7 +11,8 @@ export function parseAllowedPages(raw) {
   if (!raw) return null;
   try {
     const list = JSON.parse(raw);
-    return Array.isArray(list) ? list.filter((p) => APP_PAGES.includes(p)) : null;
+    // "own-analytics" was merged into Own Tracking ("site-tracking")
+    return Array.isArray(list) ? [...new Set(list.map((p) => (p === 'own-analytics' ? 'site-tracking' : p)))].filter((p) => APP_PAGES.includes(p)) : null;
   } catch {
     return null;
   }
@@ -19,7 +20,7 @@ export function parseAllowedPages(raw) {
 
 export function serializeAllowedPages(list) {
   if (!Array.isArray(list)) return null;
-  const clean = [...new Set(list)].filter((p) => APP_PAGES.includes(p));
+  const clean = [...new Set(list.map((p) => (p === 'own-analytics' ? 'site-tracking' : p)))].filter((p) => APP_PAGES.includes(p));
   return clean.length === APP_PAGES.length ? null : JSON.stringify(clean);
 }
 
@@ -42,7 +43,6 @@ const PAGE_PERMISSIONS = {
   'selected-pages': DATA,
   tracker: DATA,
   'site-tracking': DATA,
-  'own-analytics': DATA,
   clients: DATA,
   websites: DATA,
   reports: [...DATA, 'reports.view', 'reports.create', 'reports.export', 'reports.schedule'],

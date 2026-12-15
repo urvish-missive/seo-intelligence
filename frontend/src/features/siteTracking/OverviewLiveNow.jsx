@@ -37,8 +37,8 @@ export default function OverviewLiveNow({ workspaceId }) {
 
   const footer = (
     <div className="mt-3 pt-2 border-t border-surface-100 text-right">
-      <Link to={`/own-analytics?site=${websiteId}`} className="text-xs font-medium text-brand-600 hover:underline">
-        Open Own Analytics →
+      <Link to={`/site-tracking?site=${websiteId}`} className="text-xs font-medium text-brand-600 hover:underline">
+        Open Own Tracking →
       </Link>
     </div>
   );

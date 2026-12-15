@@ -1,21 +1,23 @@
-// frontend/src/pages/siteTracking/OwnAnalyticsPage.jsx
-// Own Analytics: everything our own tracking script collected for a website,
-// split into sections, with graphs and filters that apply to every section.
+// frontend/src/pages/siteTracking/OwnTrackingPage.jsx
+// Own Tracking: everything our own tracking script collected for a website,
+// split into sections, with graphs and filters that apply to every section,
+// plus a Setup tab to install and manage the script.
 // Filters, dates and the open section live in the address, so a view can be
 // bookmarked or shared. Click a row in most lists to filter by it.
 
 import React, { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import {
   ResponsiveContainer, LineChart, Line, AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, CartesianGrid, Legend,
 } from 'recharts';
 import {
-  BarChart3, Users, Eye, Clock, Target, ArrowDownToLine, Activity, Filter, X, Plus, Loader2, ArrowUpRight, ArrowDownRight, Minus, Radar,
+  Users, Eye, Clock, Target, ArrowDownToLine, Activity, Filter, X, Plus, Loader2, ArrowUpRight, ArrowDownRight, Minus, Radar,
   LayoutDashboard, Megaphone, Globe2, FileText, MousePointerClick, ShoppingCart, Gauge, Radio, Search, Table2, Settings2,
 } from 'lucide-react';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
+import TrackingSetup from '../../features/siteTracking/TrackingSetup.jsx';
 import {
   useGetSiteTrackingReportQuery, useGetSiteTrackingFiltersQuery, useGetSiteTrackingLiveQuery, useGetSiteTrackingStatusQuery,
 } from '../../features/siteTracking/siteTrackingApi.js';
@@ -44,6 +46,7 @@ const SECTIONS = [
   { id: 'conversions', label: 'Conversions', icon: ShoppingCart },
   { id: 'speed', label: 'Page speed', icon: Gauge },
   { id: 'live', label: 'Live', icon: Radio },
+  { id: 'setup', label: 'Setup', icon: Settings2 },
 ];
 
 const PRESETS = [
@@ -873,7 +876,7 @@ function LiveSection({ workspaceId, websiteId }) {
 
 // ─── Page ────────────────────────────────────────────────────────────────────
 
-export default function OwnAnalyticsPage() {
+export default function OwnTrackingPage() {
   const workspace = useSelector(selectActiveWorkspace);
   const workspaceId = workspace?.id;
   const { websites, isLoading: websitesLoading } = useClientWebsites(workspaceId);
@@ -942,9 +945,11 @@ export default function OwnAnalyticsPage() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold text-surface-900 flex items-center gap-2">
-            <BarChart3 className="w-5 h-5 text-brand-600" /> Own Analytics
+            <Radar className="w-5 h-5 text-brand-600" /> Own Tracking
           </h1>
-          <p className="text-sm text-surface-500 mt-1">Data from our own tracking script, with filters that apply to every section.</p>
+          <p className="text-sm text-surface-500 mt-1">
+            Visits collected by our own script on the website, so these numbers don&apos;t depend on GA4 or Clarity. Filters apply to every section.
+          </p>
         </div>
         <div className="flex items-end gap-2">
           <label className="block">
@@ -959,74 +964,76 @@ export default function OwnAnalyticsPage() {
               ))}
             </select>
           </label>
-          <Link to="/site-tracking" className="btn-ghost btn-sm" title="Install and settings">
+          <button type="button" className="btn-ghost btn-sm" title="Install and settings" onClick={() => set({ section: 'setup' })}>
             <Settings2 className="w-4 h-4" /> Setup
-          </Link>
+          </button>
         </div>
       </div>
 
       {/* Controls: dates, interval, compare, filters (one row above the charts) */}
-      <div className="card p-3 space-y-3 sticky top-0 z-20">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-surface-200 p-0.5 bg-surface-50">
-            {PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => set({ range: p.id === '30d' ? null : p.id, ...(p.id === 'custom' ? { from: range.startDate, to: range.endDate } : { from: null, to: null }) })}
-                className={`px-2.5 py-1 text-xs font-medium rounded-md ${preset === p.id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-          {preset === 'custom' && (
-            <div className="flex items-center gap-1.5">
-              <input type="date" className="input text-xs py-1" value={from} max={to} onChange={(e) => set({ from: e.target.value })} aria-label="From" />
-              <span className="text-surface-400 text-xs">→</span>
-              <input type="date" className="input text-xs py-1" value={to} min={from} max={today} onChange={(e) => set({ to: e.target.value })} aria-label="To" />
+      {section !== 'setup' && (
+        <div className="card p-3 space-y-3 sticky top-0 z-20">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-surface-200 p-0.5 bg-surface-50">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => set({ range: p.id === '30d' ? null : p.id, ...(p.id === 'custom' ? { from: range.startDate, to: range.endDate } : { from: null, to: null }) })}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md ${preset === p.id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
+                >
+                  {p.label}
+                </button>
+              ))}
             </div>
-          )}
-          <select className="input text-xs py-1" value={interval} onChange={(e) => set({ interval: e.target.value })} aria-label="Group by">
-            <option value="">Group: auto</option>
-            <option value="day">By day</option>
-            <option value="week">By week</option>
-            <option value="month">By month</option>
-          </select>
-          <label className="inline-flex items-center gap-1.5 text-xs text-surface-700">
-            <input type="checkbox" checked={compare} onChange={(e) => set({ compare: e.target.checked ? null : '0' })} />
-            Compare with previous period
-          </label>
-          <div className="flex-1" />
-          {reportQ.isFetching && <Loader2 className="w-4 h-4 animate-spin text-surface-400" />}
-          {r && (
-            <span className="text-2xs text-surface-500">
-              {r.range.startDate} → {r.range.endDate} · {r.range.days} days · {r.website.timezone}
-            </span>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Filter className="w-3.5 h-3.5 text-surface-400" />
-          {activeFilters.map(([k, v]) => (
-            <span key={k} className="inline-flex items-center gap-1 rounded-full bg-brand-50 border border-brand-200 text-brand-800 text-xs pl-2.5 pr-1 py-0.5">
-              <span className="text-brand-600">{filterLabel(k)}:</span>
-              <span className="font-medium max-w-[220px] truncate" title={v}>
-                {k === 'country' ? countryName(v) : k === 'visitor' ? (v === 'new' ? 'New' : 'Returning') : v}
+            {preset === 'custom' && (
+              <div className="flex items-center gap-1.5">
+                <input type="date" className="input text-xs py-1" value={from} max={to} onChange={(e) => set({ from: e.target.value })} aria-label="From" />
+                <span className="text-surface-400 text-xs">→</span>
+                <input type="date" className="input text-xs py-1" value={to} min={from} max={today} onChange={(e) => set({ to: e.target.value })} aria-label="To" />
+              </div>
+            )}
+            <select className="input text-xs py-1" value={interval} onChange={(e) => set({ interval: e.target.value })} aria-label="Group by">
+              <option value="">Group: auto</option>
+              <option value="day">By day</option>
+              <option value="week">By week</option>
+              <option value="month">By month</option>
+            </select>
+            <label className="inline-flex items-center gap-1.5 text-xs text-surface-700">
+              <input type="checkbox" checked={compare} onChange={(e) => set({ compare: e.target.checked ? null : '0' })} />
+              Compare with previous period
+            </label>
+            <div className="flex-1" />
+            {reportQ.isFetching && <Loader2 className="w-4 h-4 animate-spin text-surface-400" />}
+            {r && (
+              <span className="text-2xs text-surface-500">
+                {r.range.startDate} → {r.range.endDate} · {r.range.days} days · {r.website.timezone}
               </span>
-              <button type="button" className="p-0.5 rounded-full hover:bg-brand-100" onClick={() => set({ [k]: null })} aria-label={`Remove ${filterLabel(k)} filter`}>
-                <X className="w-3 h-3" />
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Filter className="w-3.5 h-3.5 text-surface-400" />
+            {activeFilters.map(([k, v]) => (
+              <span key={k} className="inline-flex items-center gap-1 rounded-full bg-brand-50 border border-brand-200 text-brand-800 text-xs pl-2.5 pr-1 py-0.5">
+                <span className="text-brand-600">{filterLabel(k)}:</span>
+                <span className="font-medium max-w-[220px] truncate" title={v}>
+                  {k === 'country' ? countryName(v) : k === 'visitor' ? (v === 'new' ? 'New' : 'Returning') : v}
+                </span>
+                <button type="button" className="p-0.5 rounded-full hover:bg-brand-100" onClick={() => set({ [k]: null })} aria-label={`Remove ${filterLabel(k)} filter`}>
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            ))}
+            <AddFilter options={optionsQ.data?.data} active={filters} onAdd={addFilter} />
+            {activeFilters.length > 0 && (
+              <button type="button" className="text-xs text-surface-500 hover:text-rose-600" onClick={() => set(Object.fromEntries(FILTER_KEYS.map((k) => [k, null])))}>
+                Clear all
               </button>
-            </span>
-          ))}
-          <AddFilter options={optionsQ.data?.data} active={filters} onAdd={addFilter} />
-          {activeFilters.length > 0 && (
-            <button type="button" className="text-xs text-surface-500 hover:text-rose-600" onClick={() => set(Object.fromEntries(FILTER_KEYS.map((k) => [k, null])))}>
-              Clear all
-            </button>
-          )}
-          {!activeFilters.length && <span className="text-2xs text-surface-400">Tip: click a row, slice or bar to filter by it.</span>}
+            )}
+            {!activeFilters.length && <span className="text-2xs text-surface-400">Tip: click a row, slice or bar to filter by it.</span>}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Sections */}
       <div className="flex gap-1 overflow-x-auto border-b border-surface-200">
@@ -1047,6 +1054,8 @@ export default function OwnAnalyticsPage() {
         <div className="card p-8 text-center text-sm text-surface-500">{websitesLoading ? 'Loading…' : 'Add a website first.'}</div>
       ) : section === 'live' ? (
         <LiveSection workspaceId={workspaceId} websiteId={websiteId} />
+      ) : section === 'setup' ? (
+        <TrackingSetup workspaceId={workspaceId} websiteId={websiteId} />
       ) : reportQ.error ? (
         <div className="card p-4 text-sm text-rose-600">{errText(reportQ.error)}</div>
       ) : !r ? (
@@ -1057,10 +1066,10 @@ export default function OwnAnalyticsPage() {
         <div className="card p-8 text-center space-y-3">
           <Radar className="w-8 h-8 text-brand-500 mx-auto" />
           <p className="text-sm text-surface-700">{site?.domain} isn&apos;t sending data yet.</p>
-          <p className="text-xs text-surface-500">Connect it in Integrations → Clients &amp; websites → Own Tracking, or from the Own Tracking page.</p>
-          <Link to="/site-tracking" className="btn-primary btn-sm inline-flex">
+          <p className="text-xs text-surface-500">Install the script from the Setup tab, or in Integrations → Clients &amp; websites → Own Tracking.</p>
+          <button type="button" className="btn-primary btn-sm inline-flex" onClick={() => set({ section: 'setup' })}>
             Set up tracking
-          </Link>
+          </button>
         </div>
       ) : (
         <div className={`space-y-4 ${reportQ.isFetching ? 'opacity-70 transition-opacity' : ''}`}>

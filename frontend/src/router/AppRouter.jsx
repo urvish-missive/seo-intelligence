@@ -25,8 +25,13 @@ const IntegrationsPage = lazy(() => import('../pages/integrations/IntegrationsPa
 const AIAssistantPage = lazy(() => import('../pages/ai/AIAssistantPage.jsx'));
 const ReportsPage = lazy(() => import('../pages/reports/ReportsPage.jsx'));
 const ChartsPage = lazy(() => import('../pages/charts/ChartsPage.jsx'));
-const SiteTrackingPage = lazy(() => import('../pages/siteTracking/SiteTrackingPage.jsx'));
-const OwnAnalyticsPage = lazy(() => import('../pages/siteTracking/OwnAnalyticsPage.jsx'));
+const OwnTrackingPage = lazy(() => import('../pages/siteTracking/OwnTrackingPage.jsx'));
+
+// Old Own Analytics links open the same view on Own Tracking
+function OwnAnalyticsRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/site-tracking${search}`} replace />;
+}
 const InsightsPage = lazy(() => import('../pages/insights/InsightsPage.jsx'));
 const ContentTrackerPage = lazy(() => import('../pages/tracker/ContentTrackerPage.jsx'));
 
@@ -109,8 +114,9 @@ export default function AppRouter() {
           <Route path="charts" element={<ChartsPage />} />
           <Route path="insights" element={<InsightsPage />} />
           <Route path="tracker" element={<ContentTrackerPage />} />
-          <Route path="site-tracking" element={<SiteTrackingPage />} />
-          <Route path="own-analytics" element={<OwnAnalyticsPage />} />
+          <Route path="site-tracking" element={<OwnTrackingPage />} />
+          {/* Own Analytics was merged into Own Tracking; keep old links working */}
+          <Route path="own-analytics" element={<OwnAnalyticsRedirect />} />
           <Route path="selected-pages" element={<Navigate to="/tracker#selected-pages" replace />} />
         </Route>
 

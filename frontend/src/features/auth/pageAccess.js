@@ -7,7 +7,6 @@ export const APP_PAGES = [
   { key: 'insights', label: 'Insights', href: '/insights' },
   { key: 'tracker', label: 'Content tracker', href: '/tracker' },
   { key: 'site-tracking', label: 'Own Tracking', href: '/site-tracking' },
-  { key: 'own-analytics', label: 'Own Analytics', href: '/own-analytics' },
   { key: 'clients', label: 'Clients', href: '/clients' },
   { key: 'websites', label: 'Websites', href: '/websites' },
   { key: 'ai-assistant', label: 'AI Assistant', href: '/ai-assistant' },
