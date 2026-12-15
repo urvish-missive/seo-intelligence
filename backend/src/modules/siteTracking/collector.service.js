@@ -107,7 +107,7 @@ export async function collect(rawBody, { userAgent, origin }) {
 
   const now = new Date();
   const local = localParts(now, site.timezone);
-  const traffic = classifyTraffic(pv.lq, pv.sr, pageHost);
+  const traffic = classifyTraffic(pv.lq, pv.sr, pageHost, userAgent);
   const ua = parseUserAgent(userAgent);
   const tz = str(pv.tz, 64);
   const lang = str(pv.lang, 20);

@@ -626,6 +626,59 @@ function ChannelTrend({ r }) {
   );
 }
 
+/** "Dark traffic": visits whose real source was hidden from the referrer. */
+function DarkTraffic({ r, onPickPage, onPickSource }) {
+  const d = r.dark;
+  if (!d) return null;
+  const total = r.totals.sessions || 0;
+  const parts = [
+    { name: 'Typed or bookmarked', value: d.typed, color: SERIES[1], help: 'Direct visits that started on the home page' },
+    { name: 'Likely shared link', value: d.likelyShared, color: SERIES[7], help: 'Direct visits that started on a deeper page: probably a link from Slack, a DM, Claude, Vimeo… that hid where it came from' },
+    { name: 'Recovered from apps', value: d.recoveredFromApps, color: SERIES[2], help: 'Opened in TikTok, Instagram, Facebook, LinkedIn… with no referrer. GA4 would show these as Direct' },
+  ];
+  const sum = parts.reduce((a, p) => a + p.value, 0);
+  return (
+    <Card
+      title="Dark traffic"
+      help="Visits whose source an app or browser hid. GA4 counts all of these as Direct; studies put it at about 1 in 5 visits."
+    >
+      <div className="grid sm:grid-cols-3 gap-3 mb-4">
+        {parts.map((p) => (
+          <div key={p.name} className="rounded-xl border border-surface-200 p-3" title={p.help}>
+            <div className="flex items-center gap-1.5 text-2xs font-semibold uppercase tracking-wider text-surface-500">
+              <span className="w-2.5 h-2.5 rounded-sm" style={{ background: p.color }} />
+              {p.name}
+            </div>
+            <div className="text-xl font-semibold text-surface-900 tabular-nums mt-1">{num(p.value)}</div>
+            <div className="text-2xs text-surface-500">{total ? `${((p.value / total) * 100).toFixed(1)}% of all visits` : '—'}</div>
+          </div>
+        ))}
+      </div>
+      {sum > 0 && (
+        <div className="flex h-3 w-full rounded-full overflow-hidden gap-0.5 mb-1" role="img" aria-label={parts.map((p) => `${p.name}: ${p.value}`).join(', ')}>
+          {parts.filter((p) => p.value > 0).map((p) => (
+            <div key={p.name} style={{ width: `${(p.value / sum) * 100}%`, background: p.color }} title={`${p.name}: ${num(p.value)}`} />
+          ))}
+        </div>
+      )}
+      <p className="text-2xs text-surface-500 mb-4">
+        {d.likelySharedActions > 0 && `Likely shared visits led to ${num(d.likelySharedActions)} key actions. `}
+        Tip: add UTM tags to links you share in Slack, newsletters, bios and DMs so these visits get the right source.
+      </p>
+      <div className="grid lg:grid-cols-2 gap-6">
+        <div>
+          <div className="text-xs font-semibold text-surface-800 mb-1">Pages people reach through shared links</div>
+          <BarList rows={d.pages} onPick={onPickPage} color={SERIES[7]} extra={(x) => (x.actions ? `${x.actions} actions` : '')} />
+        </div>
+        <div>
+          <div className="text-xs font-semibold text-surface-800 mb-1">Recovered from in-app browsers</div>
+          <BarList rows={d.apps} onPick={onPickSource} color={SERIES[2]} />
+        </div>
+      </div>
+    </Card>
+  );
+}
+
 const pageColumns = [
   {
     key: 'path',
@@ -935,6 +988,11 @@ export default function OwnAnalyticsPage() {
               <div className="grid lg:grid-cols-3 gap-4">
                 <Card title="Channels" help="How visits started">
                   <Donut rows={r.channels} onPick={pick('channel')} />
+                  {r.dark?.likelyShared > 0 && (
+                    <button type="button" onClick={() => set({ section: 'acquisition' })} className="mt-3 text-2xs text-left text-surface-500 hover:text-brand-700">
+                      {num(r.dark.likelyShared)} Direct visits ({r.dark.likelySharedShare}%) likely came from shared links → see Dark traffic
+                    </button>
+                  )}
                 </Card>
                 <Card title="Devices">
                   <Donut rows={r.devices} onPick={pick('device')} />
@@ -971,6 +1029,7 @@ export default function OwnAnalyticsPage() {
               <Card title="Visits by channel over time" help={`Sessions by ${r.interval}, stacked`}>
                 <ChannelTrend r={r} />
               </Card>
+              <DarkTraffic r={r} onPickPage={pick('landingPage')} onPickSource={pick('source')} />
               <div className="grid lg:grid-cols-2 gap-4">
                 <Card title="Channels">
                   <Donut rows={r.channels} onPick={pick('channel')} />

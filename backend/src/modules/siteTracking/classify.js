@@ -19,6 +19,32 @@ const SEARCH_HOSTS = /(^|\.)(google\.[a-z.]+|bing\.com|yahoo\.[a-z.]+|duckduckgo
 const SOCIAL_HOSTS = /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|t\.co|twitter\.com|x\.com|linkedin\.com|lnkd\.in|pinterest\.[a-z.]+|pin\.it|reddit\.com|youtube\.com|youtu\.be|tiktok\.com|quora\.com|whatsapp\.com|wa\.me|telegram\.org|t\.me|threads\.net|snapchat\.com|medium\.com|tumblr\.com|vk\.com)$/;
 const EMAIL_HOSTS = /(^|\.)(mail\.google\.com|outlook\.(live|office)\.com|mail\.yahoo\.com)$/;
 
+// Apps that open links in their own built-in browser and name themselves in
+// the user agent. Many of them send no referrer, so without this the visit
+// would look "Direct" (e.g. most TikTok traffic). Order matters: Messenger and
+// Instagram also carry Facebook's tokens.
+const IN_APP = [
+  [/FBAN\/Messenger|MessengerForiOS|FB_IAB\/Orca|Orca-Android|MessengerLite/i, 'Facebook Messenger', 'Organic Social'],
+  [/Instagram/i, 'Instagram', 'Organic Social'],
+  [/Barcelona/, 'Threads', 'Organic Social'],
+  [/FBAN|FBAV|FB_IAB|FBIOS|\[FB/i, 'Facebook', 'Organic Social'],
+  [/BytedanceWebview|musical_ly|trill_\d|TikTok|ByteLocale/i, 'TikTok', 'Organic Social'],
+  [/LinkedInApp/i, 'LinkedIn', 'Organic Social'],
+  [/Snapchat/i, 'Snapchat', 'Organic Social'],
+  [/Pinterest/i, 'Pinterest', 'Organic Social'],
+  [/Twitter for|TwitterAndroid|\bX\/\d/i, 'X (Twitter)', 'Organic Social'],
+  [/Reddit\//i, 'Reddit', 'Organic Social'],
+  [/\bLine\/\d/i, 'LINE', 'Organic Social'],
+  [/Telegram/i, 'Telegram', 'Organic Social'],
+  [/\bGSA\/\d/, 'Google', 'Organic Search'],
+];
+
+/** The app whose built-in browser this is, if any: [name, channel]. */
+export function inAppSource(ua = '') {
+  const hit = IN_APP.find(([re]) => re.test(ua || ''));
+  return hit ? [hit[1], hit[2]] : null;
+}
+
 function hostOf(url) {
   try {
     return new URL(url).hostname.toLowerCase().replace(/^www\./, '');
@@ -32,7 +58,7 @@ const clip = (v, n) => (v ? String(v).slice(0, n) : null);
  * Channel and source for a session, from its first page's address (utm tags,
  * click ids) and the site it came from.
  */
-export function classifyTraffic(landingQuery, referrer, siteHost) {
+export function classifyTraffic(landingQuery, referrer, siteHost, userAgent = '') {
   let q;
   try {
     q = new URLSearchParams(landingQuery || '');
@@ -63,7 +89,17 @@ export function classifyTraffic(landingQuery, referrer, siteHost) {
   else if (utmSource) channel = 'Other campaign';
   else channel = 'Direct';
 
-  const source = utmSource || (ai ? ai[1] : ref) || '(direct)';
+  // No referrer and no tags, but opened inside a known app: credit the app
+  let appSource = null;
+  if (channel === 'Direct') {
+    const app = inAppSource(userAgent);
+    if (app) {
+      channel = app[1];
+      appSource = `${app[0]} (app)`;
+    }
+  }
+
+  const source = utmSource || (ai ? ai[1] : ref) || appSource || '(direct)';
   const medium =
     utmMedium ||
     (channel === 'Organic Search' ? 'organic' : channel === 'Paid Search' ? 'cpc' : channel === 'Direct' ? '(none)' : channel === 'Organic Social' ? 'social' : channel === 'AI Assistant' ? 'ai' : 'referral');

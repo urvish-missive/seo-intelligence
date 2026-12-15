@@ -416,6 +416,38 @@ export const siteTrackingService = {
         FROM site_pageviews WHERE ${cur} AND entry = true GROUP BY bucket, channel`
     ).map((r) => ({ date: r.bucket, channel: r.channel || 'Direct', sessions: n(r.sessions) }));
 
+    // "Dark traffic": Direct visits are split by where they landed. People
+    // type or bookmark the home page; a Direct visit that starts on a deep page
+    // (an article, a product) most likely came from a link shared in an app
+    // that hides the referrer (Slack, DMs, Claude, Vimeo…).
+    const HOME_RE = '^/([a-z]{2}([-_][a-z]{2})?/?)?(index\\.(php|html?))?([?#].*)?$';
+    const darkRows = await prisma.$queryRaw`
+      SELECT CASE WHEN path REGEXP ${HOME_RE} THEN 'typed' ELSE 'shared' END AS kind, COUNT(DISTINCT sessionId) AS sessions, SUM(forms + contacts) AS actions
+      FROM site_pageviews WHERE ${cur} AND entry = true AND channel = 'Direct' GROUP BY kind`;
+    const darkPages = await prisma.$queryRaw`
+      SELECT path AS name, COUNT(DISTINCT sessionId) AS sessions, COUNT(DISTINCT visitorId) AS visitors, AVG(engagedMs) AS avgEngagedMs, SUM(forms + contacts) AS actions
+      FROM site_pageviews WHERE ${cur} AND entry = true AND channel = 'Direct' AND NOT (path REGEXP ${HOME_RE})
+      GROUP BY path ORDER BY sessions DESC LIMIT 25`;
+    const appRows = await prisma.$queryRaw`
+      SELECT source AS name, COUNT(DISTINCT sessionId) AS sessions, COUNT(DISTINCT visitorId) AS visitors, AVG(engagedMs) AS avgEngagedMs, SUM(forms + contacts) AS actions
+      FROM site_pageviews WHERE ${cur} AND entry = true AND source LIKE '%(app)' GROUP BY source ORDER BY sessions DESC`;
+    const darkBy = Object.fromEntries(darkRows.map((r) => [r.kind, { sessions: n(r.sessions), actions: n(r.actions) }]));
+    const sessionRow = (r) => ({ name: r.name, sessions: n(r.sessions), visitors: n(r.visitors), avgEngagedSec: round(n(r.avgEngagedMs) / 1000, 0), actions: n(r.actions) });
+    const typed = darkBy.typed?.sessions || 0;
+    const shared = darkBy.shared?.sessions || 0;
+    const appSessions = appRows.reduce((a, r) => a + n(r.sessions), 0);
+    const dark = {
+      directSessions: typed + shared,
+      typed,
+      likelyShared: shared,
+      likelySharedActions: darkBy.shared?.actions || 0,
+      likelySharedShare: current.sessions ? pct(shared, current.sessions) : 0,
+      recoveredFromApps: appSessions,
+      recoveredShare: current.sessions ? pct(appSessions, current.sessions) : 0,
+      pages: darkPages.map(sessionRow),
+      apps: appRows.map(sessionRow),
+    };
+
     // Distributions
     const [dist] = await prisma.$queryRaw`
       SELECT SUM(maxScroll < 25) AS s0, SUM(maxScroll >= 25 AND maxScroll < 50) AS s25, SUM(maxScroll >= 50 AND maxScroll < 75) AS s50,
@@ -440,6 +472,7 @@ export const siteTrackingService = {
       trendPrevious: trendPrev,
       channelTrend,
       distributions,
+      dark,
       range: { startDate: start, endDate: end, days, previous: { startDate: prevStart, endDate: prevEnd } },
       totals: current,
       previous,
