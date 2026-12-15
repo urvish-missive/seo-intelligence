@@ -607,7 +607,7 @@ function TrendCard({ r, metric, setMetric, compare, title = 'Trend', chartType, 
     >
       <div className="h-72">
         <ResponsiveContainer width="100%" height="100%">
-          <Chart data={data} margin={{ top: 5, right: 8, left: 0, bottom: 0 }}>
+          <Chart data={data} margin={{ top: 5, right: 8, left: 0, bottom: 0 }} {...(chartType === 'bar' ? { maxBarSize: 40 } : {})}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
             <XAxis dataKey="date" {...axisProps} tickFormatter={(d) => shortDate(d, r.interval)} minTickGap={24} />
             <YAxis {...axisProps} axisLine={false} width={44} allowDecimals={m.fmt !== 'num'} tickFormatter={(v) => (m.fmt === 'sec' ? secs(v) : num(v))} />
@@ -665,7 +665,7 @@ function ChannelTrend({ r }) {
     <>
       <div className="h-72">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 5, right: 8, left: 0, bottom: 0 }} barCategoryGap={data.length > 40 ? '10%' : '25%'}>
+          <BarChart data={data} margin={{ top: 5, right: 8, left: 0, bottom: 0 }} barCategoryGap={data.length > 40 ? '10%' : '25%'} maxBarSize={56}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
             <XAxis dataKey="date" {...axisProps} tickFormatter={(d) => shortDate(d, r.interval)} minTickGap={24} />
             <YAxis {...axisProps} axisLine={false} width={40} allowDecimals={false} />

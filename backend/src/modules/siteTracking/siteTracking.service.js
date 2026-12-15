@@ -184,7 +184,15 @@ export const siteTrackingService = {
     const fsql = pageviewFilterSql(websiteId, filters);
     const fsqlP = pageviewFilterSql(websiteId, filters, 'p.');
     const hasFilters = Object.keys(filters).length > 0;
-    const interval = ['day', 'week', 'month'].includes(wantInterval) ? wantInterval : days > 120 ? 'month' : days > 45 ? 'week' : 'day';
+    // Auto grouping goes by the days that have data, so a site tracked for a few
+    // days shows daily bars even when a 90-day period is chosen.
+    let autoDays = days;
+    if (!['day', 'week', 'month'].includes(wantInterval)) {
+      const [first] = await prisma.$queryRaw`
+        SELECT DATE_FORMAT(MIN(date), '%Y-%m-%d') AS d FROM site_pageviews WHERE websiteId = ${websiteId} AND date BETWEEN ${start} AND ${end}`;
+      if (first?.d && first.d > start) autoDays = daysBetween(first.d, end);
+    }
+    const interval = ['day', 'week', 'month'].includes(wantInterval) ? wantInterval : autoDays > 120 ? 'month' : autoDays > 45 ? 'week' : 'day';
     const base = (a, b) => Prisma.sql`websiteId = ${websiteId} AND date BETWEEN ${a} AND ${b}`;
     // Page views: date range + filters. Interactions: those from the matching visits (and page).
     const where = (a, b) => Prisma.sql`${base(a, b)}${fsql}`;
