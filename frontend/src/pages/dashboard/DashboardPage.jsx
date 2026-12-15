@@ -19,6 +19,7 @@ import {
 import AgencyOverviewTable from '../../features/analytics/components/AgencyOverviewTable.jsx';
 import OverviewSearchQueries from '../../features/analytics/components/OverviewSearchQueries.jsx';
 import { selectActiveClientId } from '../../features/clients/clientFilterSlice.js';
+import OverviewLiveNow from '../../features/siteTracking/OverviewLiveNow.jsx';
 
 export default function DashboardPage() {
   const user = useSelector(selectCurrentUser);
@@ -133,6 +134,9 @@ export default function DashboardPage() {
           <div className="text-xs text-surface-500 mt-1">Air-gapped AI & Encrypted Auth</div>
         </div>
       </div>
+
+      {/* Live visitors on websites connected to Own Tracking */}
+      {workspace?.id && <OverviewLiveNow workspaceId={workspace.id} />}
 
       {/* Multi-Client & Multi-Website SEO Intelligence Overview */}
       <AgencyOverviewTable workspaceId={workspace?.id} filterClientId={activeClientId || undefined} />
