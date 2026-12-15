@@ -214,3 +214,6 @@ database-export/
 # Source-code folders named "reports" are code, not generated files: always track them
 !backend/src/**/reports/
 !frontend/src/**/reports/
+
+# Own tracking: visitor city database (downloaded by the server)
+backend/data/geoip/

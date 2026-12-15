@@ -48,7 +48,7 @@ const collectLimiter = rateLimit({
 
 router.post('/c', collectLimiter, express.text({ type: () => true, limit: '64kb' }), async (req, res) => {
   try {
-    const result = await collect(req.body, { userAgent: req.headers['user-agent'] || '', origin: req.headers.origin || '' });
+    const result = await collect(req.body, { userAgent: req.headers['user-agent'] || '', origin: req.headers.origin || '', ip: clientIp(req) });
     if (!result.ok && result.reason !== 'bot') logger.debug(`Own tracking: dropped (${result.reason})`);
   } catch (err) {
     logger.warn(`Own tracking: could not store a hit: ${err.message}`);

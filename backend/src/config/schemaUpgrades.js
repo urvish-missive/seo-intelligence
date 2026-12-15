@@ -15,6 +15,9 @@ const COLUMNS = [
     column: 'mustChangePassword',
     definition: 'BOOLEAN NOT NULL DEFAULT false',
   },
+  // Own tracking: visitor city and region (looked up from the IP, which is not stored)
+  { table: 'site_pageviews', column: 'city', definition: 'VARCHAR(100) NULL' },
+  { table: 'site_pageviews', column: 'region', definition: 'VARCHAR(100) NULL' },
 ];
 
 // New tables, matching prisma/schema.prisma; created only if missing

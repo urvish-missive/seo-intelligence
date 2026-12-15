@@ -68,6 +68,8 @@ const FILTER_DEFS = [
   { key: 'page', label: 'Page' },
   { key: 'pageContains', label: 'Page contains', text: true },
   { key: 'country', label: 'Country' },
+  { key: 'region', label: 'Region / state' },
+  { key: 'city', label: 'City' },
   { key: 'device', label: 'Device' },
   { key: 'browser', label: 'Browser' },
   { key: 'os', label: 'Operating system' },
@@ -136,6 +138,18 @@ function foldOther(rows, key, max = 6) {
   const rest = rows.slice(max).reduce((a, r) => a + (r[key] || 0), 0);
   return [...rows.slice(0, max), { name: 'Other', [key]: rest, isOther: true }];
 }
+
+const cityLabel = (c) => [c.name, c.region && c.region !== c.name ? c.region : null, c.country ? countryName(c.country) : null].filter(Boolean).join(', ');
+
+/** Required credit for the free DB-IP city database. */
+const GeoCredit = () => (
+  <p className="text-2xs text-surface-400 mt-2">
+    City from the visitor&apos;s IP address, looked up on our server and not stored ·{' '}
+    <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="hover:underline">
+      IP Geolocation by DB-IP
+    </a>
+  </p>
+);
 
 // ─── Small building blocks ───────────────────────────────────────────────────
 
@@ -728,6 +742,86 @@ function Vital({ label, value, good, rating, help }) {
 }
 const rate = (v, goodMax, poorMin) => (v === null || v === undefined ? null : v <= goodMax ? 'good' : v >= poorMin ? 'poor' : 'ok');
 
+/** Compact "Right now" panel for the Overview: who is on the site, where from, on which page. */
+function LiveNow({ workspaceId, websiteId, onOpen }) {
+  const { data } = useGetSiteTrackingLiveQuery({ workspaceId, websiteId }, { pollingInterval: 15000, skipPollingIfUnfocused: true });
+  const live = data?.data;
+  const fresh = (v) => Date.now() - new Date(v.updatedAt || v.ts).getTime() < 5 * 60 * 1000;
+  const place = (v) => [v.city, countryName(v.country)].filter((x) => x && x !== '—').join(', ') || 'Unknown location';
+  return (
+    <Card
+      title={
+        <span className="flex items-center gap-2">
+          <span className="relative flex h-2.5 w-2.5">
+            {live?.activeVisitors > 0 && <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />}
+            <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${live?.activeVisitors > 0 ? 'bg-emerald-500' : 'bg-surface-300'}`} />
+          </span>
+          Right now
+        </span>
+      }
+      help="Last 5 minutes · updates every 15 s"
+      right={
+        <button type="button" className="text-2xs text-brand-700 hover:underline whitespace-nowrap" onClick={onOpen}>
+          Open Live →
+        </button>
+      }
+    >
+      {!live ? (
+        <div className="h-40 flex items-center justify-center text-xs text-surface-400">
+          <Loader2 className="w-4 h-4 animate-spin" />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div>
+            <div className="text-4xl font-semibold text-surface-900 tabular-nums leading-none">{live.activeVisitors}</div>
+            <div className="text-xs text-surface-500 mt-1">
+              visitor{live.activeVisitors === 1 ? '' : 's'} on the website · {live.activePageviews} page view{live.activePageviews === 1 ? '' : 's'}
+            </div>
+          </div>
+          {(live.cities?.length > 0 || live.countries?.length > 0) && (
+            <div>
+              <div className="text-2xs font-semibold uppercase tracking-wider text-surface-400 mb-1">Where from</div>
+              <div className="flex flex-wrap gap-1.5">
+                {(live.cities?.length ? live.cities.map((c) => ({ key: c.name, label: [c.name, c.country].filter(Boolean).join(', '), visitors: c.visitors })) : live.countries.map((c) => ({ key: c.name || 'unknown', label: countryName(c.name), visitors: c.visitors }))).map((c) => (
+                  <span key={c.key} className="inline-flex items-center gap-1 rounded-full bg-surface-100 px-2 py-0.5 text-xs text-surface-700">
+                    {c.label} <span className="tabular-nums text-surface-500">{c.visitors}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {live.pages.length > 0 && (
+            <div>
+              <div className="text-2xs font-semibold uppercase tracking-wider text-surface-400 mb-1">On these pages</div>
+              <BarList rows={live.pages} valueKey="visitors" valueLabel="Visitors" limit={4} color={SERIES[2]} />
+            </div>
+          )}
+          <div>
+            <div className="text-2xs font-semibold uppercase tracking-wider text-surface-400 mb-1">Latest visits</div>
+            <div className="divide-y divide-surface-100">
+              {live.recent.slice(0, 5).map((v, i) => (
+                <div key={i} className="py-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-surface-800 flex items-center gap-1.5" title={v.path}>
+                      {fresh(v) && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0" title="Active now" />}
+                      {v.title || v.path}
+                    </span>
+                    <span className="text-2xs text-surface-400 whitespace-nowrap">{new Date(v.ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  </div>
+                  <div className="text-2xs text-surface-500 truncate">
+                    {place(v)} · {v.device} · {v.entry ? v.source : 'next page'}
+                  </div>
+                </div>
+              ))}
+              {!live.recent.length && <p className="text-xs text-surface-400 py-2">No visits yet.</p>}
+            </div>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function LiveSection({ workspaceId, websiteId }) {
   const { data, isLoading } = useGetSiteTrackingLiveQuery({ workspaceId, websiteId }, { pollingInterval: 15000, skipPollingIfUnfocused: true });
   const live = data?.data;
@@ -746,7 +840,7 @@ function LiveSection({ workspaceId, websiteId }) {
               <div className="min-w-0">
                 <div className="truncate text-surface-800">{v.title || v.path}</div>
                 <div className="text-2xs text-surface-500 truncate">
-                  {v.path} · {v.entry ? `${v.channel} (${v.source})` : 'next page'} · {countryName(v.country)} · {v.device} · {v.browser}
+                  {v.path} · {v.entry ? `${v.channel} (${v.source})` : 'next page'} · {[v.city, countryName(v.country)].filter(Boolean).join(', ')} · {v.device} · {v.browser}
                 </div>
               </div>
               <div className="text-right text-2xs text-surface-500 whitespace-nowrap">
@@ -984,7 +1078,12 @@ export default function OwnAnalyticsPage() {
                   />
                 ))}
               </div>
-              <TrendCard r={r} metric={metric} setMetric={(m) => set({ metric: m })} compare={compare} chartType={chartType} setChartType={(x) => set({ chart: x === 'area' ? null : x })} />
+              <div className="grid lg:grid-cols-3 gap-4 items-start">
+                <div className="lg:col-span-2">
+                  <TrendCard r={r} metric={metric} setMetric={(m) => set({ metric: m })} compare={compare} chartType={chartType} setChartType={(x) => set({ chart: x === 'area' ? null : x })} />
+                </div>
+                <LiveNow workspaceId={workspaceId} websiteId={websiteId} onOpen={() => set({ section: 'live' })} />
+              </div>
               <div className="grid lg:grid-cols-3 gap-4">
                 <Card title="Channels" help="How visits started">
                   <Donut rows={r.channels} onPick={pick('channel')} />
@@ -1076,6 +1175,13 @@ export default function OwnAnalyticsPage() {
               <div className="grid lg:grid-cols-3 gap-4">
                 <Card title="Countries">
                   <BarList rows={r.countries} onPick={pick('country')} nameFormat={(n) => countryName(n)} />
+                </Card>
+                <Card title="Cities" help="Where visits started" className="lg:col-span-2">
+                  <BarList rows={r.cities || []} onPick={pick('city')} nameFormat={(n, c) => cityLabel(c)} color={SERIES[2]} limit={10} />
+                  <GeoCredit />
+                </Card>
+                <Card title="Regions / states">
+                  <BarList rows={r.regions || []} onPick={pick('region')} color={SERIES[6]} />
                 </Card>
                 <Card title="Devices">
                   <Donut rows={r.devices} onPick={pick('device')} />

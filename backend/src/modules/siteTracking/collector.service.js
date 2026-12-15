@@ -9,6 +9,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../../config/database.js';
 import logger from '../../utils/logger.js';
 import { classifyTraffic, isBot, parseUserAgent, countryFrom } from './classify.js';
+import { lookupIp } from './geoip.service.js';
 
 const KEY_TTL_MS = 5 * 60 * 1000;
 const keyCache = new Map();
@@ -77,7 +78,7 @@ async function cleanupOld() {
 /**
  * @returns {Promise<{ ok: boolean, reason?: string }>}
  */
-export async function collect(rawBody, { userAgent, origin }) {
+export async function collect(rawBody, { userAgent, origin, ip }) {
   let body;
   try {
     body = typeof rawBody === 'string' ? JSON.parse(rawBody) : rawBody;
@@ -111,6 +112,8 @@ export async function collect(rawBody, { userAgent, origin }) {
   const ua = parseUserAgent(userAgent);
   const tz = str(pv.tz, 64);
   const lang = str(pv.lang, 20);
+  // City from the IP (looked up in memory; the IP itself is never saved)
+  const geo = lookupIp(ip);
   const meta = pv.m && typeof pv.m === 'object' ? pv.m : {};
   const perf = pv.pf && typeof pv.pf === 'object' ? pv.pf : {};
   const path = (url.pathname + (url.search && !/^\?(utm_|gclid|fbclid)/.test(url.search) ? url.search : '')).slice(0, 700) || '/';
@@ -120,7 +123,7 @@ export async function collect(rawBody, { userAgent, origin }) {
     INSERT INTO site_pageviews (
       websiteId, id, date, hour, weekday, ts, updatedAt, visitorId, sessionId, newVisitor, entry, seq,
       path, title, refHost, referrer, channel, source, medium, campaign, term,
-      country, language, timezone, device, browser, os, screen, contentType, contentGroup, author,
+      country, city, region, language, timezone, device, browser, os, screen, contentType, contentGroup, author,
       engagedMs, maxScroll, clicks, rageClicks, deadClicks, errors, outbound, forms, downloads, contacts, copies, quickExit,
       ttfbMs, fcpMs, lcpMs, inpMs, cls, loadMs
     ) VALUES (
@@ -128,7 +131,7 @@ export async function collect(rawBody, { userAgent, origin }) {
       ${!!pv.nv}, ${!!pv.en}, ${int(pv.sq, 30000) || 1},
       ${path}, ${str(pv.t, 300)}, ${traffic.refHost}, ${traffic.referrer}, ${traffic.channel}, ${traffic.source}, ${traffic.medium},
       ${traffic.campaign}, ${traffic.term},
-      ${countryFrom(tz, lang)}, ${lang}, ${tz}, ${ua.device}, ${ua.browser}, ${ua.os}, ${str(pv.sc, 15)},
+      ${geo?.country || countryFrom(tz, lang)}, ${geo?.city || null}, ${geo?.region || null}, ${lang}, ${tz}, ${ua.device}, ${ua.browser}, ${ua.os}, ${str(pv.sc, 15)},
       ${str(meta.type, 40)}, ${str(meta.group, 255)}, ${str(meta.author, 100)},
       ${int(pv.e, 4 * 3600 * 1000)}, ${int(pv.s, 100)}, ${int(pv.c, 30000)}, ${int(pv.rc, 30000)}, ${int(pv.dc, 30000)},
       ${int(pv.er, 30000)}, ${int(pv.ob, 30000)}, ${int(pv.fm, 30000)}, ${int(pv.dl, 30000)}, ${int(pv.ct, 30000)}, ${int(pv.cp, 30000)}, ${!!pv.qe},
@@ -136,6 +139,8 @@ export async function collect(rawBody, { userAgent, origin }) {
     )
     ON DUPLICATE KEY UPDATE
       updatedAt = VALUES(updatedAt),
+      city = COALESCE(city, VALUES(city)),
+      region = COALESCE(region, VALUES(region)),
       engagedMs = GREATEST(engagedMs, VALUES(engagedMs)),
       maxScroll = GREATEST(maxScroll, VALUES(maxScroll)),
       clicks = GREATEST(clicks, VALUES(clicks)),

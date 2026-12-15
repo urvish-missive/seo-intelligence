@@ -11,6 +11,7 @@ import { startReportWorker, stopReportWorker } from './modules/reports/workers/r
 import { syncSchedulerService } from './services/sync/syncScheduler.service.js';
 import logger from './utils/logger.js';
 import { applySchemaUpgrades } from './config/schemaUpgrades.js';
+import { startGeoIp } from './modules/siteTracking/geoip.service.js';
 import { startNotificationScheduler, stopNotificationScheduler } from './modules/notifications/notification.service.js';
 
 const app = createApp();
@@ -125,6 +126,8 @@ function start() {
     await applySchemaUpgrades().catch((err) =>
       logger.error(`Database: automatic schema upgrade failed: ${err.message}`)
     );
+    // Own tracking: visitor city database (downloads in the background if missing)
+    startGeoIp().catch((err) => logger.warn(`Own tracking: city lookup not started: ${err.message}`));
     startSyncWorker();
     startAnalysisWorker();
     startReportWorker();

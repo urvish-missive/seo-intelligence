@@ -9,7 +9,7 @@ import {
   Radar, Copy, Check, Download, Loader2, RefreshCw, Users, MousePointerClick, Eye, Clock, ArrowDownToLine, Target, AlertTriangle,
   Gauge, Activity, ChevronDown, ChevronUp, ArrowUpRight, ArrowDownRight, Minus, ShoppingCart, Search, Phone, FileDown, ExternalLink, Bug, Zap,
 } from 'lucide-react';
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import { API_BASE_URL, API_EXTRA_HEADERS } from '../../features/api/baseApi.js';
@@ -552,16 +552,16 @@ export default function SiteTrackingPage() {
                   <div className="text-sm font-semibold text-surface-900 mb-2">Visitors, sessions and page views by day</div>
                   <div className="h-72">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={r.daily} margin={{ top: 5, right: 8, left: 0, bottom: 0 }}>
+                      <BarChart data={r.daily} margin={{ top: 5, right: 8, left: 0, bottom: 0 }} barCategoryGap="20%" barGap={2}>
                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                         <XAxis dataKey="date" fontSize={11} stroke="#94a3b8" tickLine={false} tickFormatter={(d) => d.slice(5)} />
                         <YAxis fontSize={11} stroke="#94a3b8" tickLine={false} axisLine={false} width={40} allowDecimals={false} />
-                        <Tooltip />
+                        <Tooltip cursor={{ fill: '#f8fafc' }} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
                         <Legend wrapperStyle={{ fontSize: 12 }} />
-                        <Area type="monotone" dataKey="pageviews" name="Page views" stroke="#94a3b8" fill="#e2e8f0" />
-                        <Area type="monotone" dataKey="sessions" name="Sessions" stroke="#8b5cf6" fill="#ede9fe" />
-                        <Area type="monotone" dataKey="visitors" name="Visitors" stroke="#2563eb" fill="#dbeafe" />
-                      </AreaChart>
+                        <Bar dataKey="visitors" name="Visitors" fill="#257de0" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                        <Bar dataKey="sessions" name="Sessions" fill="#f47230" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                        <Bar dataKey="pageviews" name="Page views" fill="#00b894" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                      </BarChart>
                     </ResponsiveContainer>
                   </div>
                 </div>

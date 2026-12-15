@@ -60,7 +60,7 @@ const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.pa
 // every page view of a visit, so filtering page views keeps whole visits.
 const FILTER_COLUMNS = {
   channel: 'channel', source: 'source', medium: 'medium', campaign: 'campaign', referrer: 'refHost',
-  country: 'country', device: 'device', browser: 'browser', os: 'os', language: 'language', screen: 'screen',
+  country: 'country', region: 'region', city: 'city', device: 'device', browser: 'browser', os: 'os', language: 'language', screen: 'screen',
   contentType: 'contentType', contentGroup: 'contentGroup', author: 'author',
 };
 export const FILTER_KEYS = [...Object.keys(FILTER_COLUMNS), 'page', 'pageContains', 'landingPage', 'visitor'];
@@ -328,6 +328,16 @@ export const siteTrackingService = {
       group('path', { entryOnly: true, limit: 25 }),
     ]);
 
+    // Cities (with region and country so same-named cities stay apart)
+    const cities = (
+      await prisma.$queryRaw`
+        SELECT city AS name, MAX(region) AS region, MAX(country) AS country, COUNT(DISTINCT sessionId) AS sessions, COUNT(DISTINCT visitorId) AS visitors,
+               COUNT(*) AS pageviews, AVG(engagedMs) AS avgEngagedMs, SUM(forms + contacts) AS actions
+        FROM site_pageviews WHERE ${cur} AND entry = true AND city IS NOT NULL AND city <> ''
+        GROUP BY city, country ORDER BY sessions DESC LIMIT 50`
+    ).map((r) => ({ name: r.name, region: r.region, country: r.country, sessions: n(r.sessions), visitors: n(r.visitors), pageviews: n(r.pageviews), avgEngagedSec: round(n(r.avgEngagedMs) / 1000, 0), actions: n(r.actions) }));
+    const regions = await group('region', { entryOnly: true, limit: 30 });
+
     // Visitors who came back
     const [ret] = await prisma.$queryRaw`
       SELECT COUNT(DISTINCT CASE WHEN newVisitor THEN sessionId END) AS newSessions, COUNT(DISTINCT CASE WHEN NOT newVisitor THEN sessionId END) AS returningSessions
@@ -486,6 +496,8 @@ export const siteTrackingService = {
       campaigns,
       referrers,
       countries,
+      cities,
+      regions,
       devices,
       browsers,
       os,
@@ -538,8 +550,14 @@ export const siteTrackingService = {
     const pages = await prisma.$queryRaw`
       SELECT path AS name, COUNT(DISTINCT visitorId) AS visitors FROM site_pageviews
       WHERE websiteId = ${websiteId} AND updatedAt >= ${since} GROUP BY path ORDER BY visitors DESC LIMIT 10`;
+    const countries = await prisma.$queryRaw`
+      SELECT country AS name, COUNT(DISTINCT visitorId) AS visitors FROM site_pageviews
+      WHERE websiteId = ${websiteId} AND updatedAt >= ${since} GROUP BY country ORDER BY visitors DESC LIMIT 10`;
+    const liveCities = await prisma.$queryRaw`
+      SELECT city AS name, MAX(country) AS country, COUNT(DISTINCT visitorId) AS visitors FROM site_pageviews
+      WHERE websiteId = ${websiteId} AND updatedAt >= ${since} AND city IS NOT NULL GROUP BY city ORDER BY visitors DESC LIMIT 10`;
     const recent = await prisma.$queryRaw`
-      SELECT path, title, ts, channel, source, country, device, browser, engagedMs, maxScroll, entry
+      SELECT path, title, ts, updatedAt, channel, source, country, city, region, device, browser, engagedMs, maxScroll, entry
       FROM site_pageviews WHERE websiteId = ${websiteId} ORDER BY ts DESC LIMIT 25`;
     const events = await prisma.$queryRaw`
       SELECT type, label, path, ts FROM site_events WHERE websiteId = ${websiteId} ORDER BY ts DESC LIMIT 25`;
@@ -547,6 +565,8 @@ export const siteTrackingService = {
       activeVisitors: n(c.visitors),
       activePageviews: n(c.pageviews),
       pages: pages.map((p) => ({ name: p.name, visitors: n(p.visitors) })),
+      countries: countries.map((c) => ({ name: c.name, visitors: n(c.visitors) })),
+      cities: liveCities.map((c) => ({ name: c.name, country: c.country, visitors: n(c.visitors) })),
       recent: recent.map((r) => ({ ...r, engagedSec: Math.round(n(r.engagedMs) / 1000), maxScroll: n(r.maxScroll), entry: !!r.entry })),
       events,
     };
