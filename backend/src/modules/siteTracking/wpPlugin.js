@@ -4,13 +4,13 @@
 
 import { zipFiles } from './zip.js';
 
-const PLUGIN_VERSION = '1.0.0';
+const PLUGIN_VERSION = '1.1.0';
 
 function phpString(v) {
   return `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 }
 
-export function wordpressPluginPhp({ siteKey, scriptUrl, siteName }) {
+export function wordpressPluginPhp({ siteKey, scriptUrl, siteName, formsUrl = '', formsSecret = '' }) {
   return `<?php
 /**
  * Plugin Name: Missive SEO Tracking
@@ -28,6 +28,8 @@ if (!defined('ABSPATH')) {
 
 define('MISSIVE_TRACK_DEFAULT_KEY', ${phpString(siteKey)});
 define('MISSIVE_TRACK_DEFAULT_SRC', ${phpString(scriptUrl)});
+define('MISSIVE_TRACK_FORMS_URL', ${phpString(formsUrl)});
+define('MISSIVE_TRACK_FORMS_SECRET', ${phpString(formsSecret)});
 
 function missive_track_option($name, $default) {
     $value = get_option('missive_track_' . $name, null);
@@ -154,6 +156,109 @@ add_action('wp_head', function () {
     );
 }, 1);
 
+/* ── Forms: each entry the form plugin accepted, confirmed from this server ──
+ * Counts only entries that passed the form's checks and spam protection. The
+ * tracking script adds hidden fields (_mst_*) with the visit and a one-time
+ * submission id, so the same entry seen by the browser counts once.
+ */
+function missive_track_post_field($name) {
+    // phpcs:disable WordPress.Security.NonceVerification
+    if (isset($_POST[$name])) {
+        return sanitize_text_field(wp_unslash($_POST[$name]));
+    }
+    // Fluent Forms sends all its fields packed in one "data" value
+    if (isset($_POST['data']) && is_string($_POST['data'])) {
+        $packed = array();
+        parse_str(wp_unslash($_POST['data']), $packed);
+        if (isset($packed[$name]) && is_string($packed[$name])) {
+            return sanitize_text_field($packed[$name]);
+        }
+    }
+    return '';
+    // phpcs:enable
+}
+
+function missive_track_form_sent($form_name, $plugin) {
+    static $sent = array();
+    if (!MISSIVE_TRACK_FORMS_URL || !MISSIVE_TRACK_FORMS_SECRET) {
+        return;
+    }
+    if (is_user_logged_in() && current_user_can('edit_posts') && !(int) get_option('missive_track_staff', 0)) {
+        return;
+    }
+    $form_name = trim(wp_strip_all_tags((string) $form_name));
+    $sub = missive_track_post_field('_mst_sub');
+    $once = $sub ? $sub : $plugin . '|' . $form_name;
+    if (isset($sent[$once])) {
+        return;
+    }
+    $sent[$once] = 1;
+    $path = missive_track_post_field('_mst_path');
+    if (!$path && !empty($_SERVER['HTTP_REFERER'])) {
+        $path = (string) wp_parse_url(esc_url_raw(wp_unslash($_SERVER['HTTP_REFERER'])), PHP_URL_PATH);
+    }
+    wp_remote_post(MISSIVE_TRACK_FORMS_URL, array(
+        'timeout' => 3,
+        'headers' => array('Content-Type' => 'application/json'),
+        'body' => wp_json_encode(array(
+            'k' => MISSIVE_TRACK_DEFAULT_KEY,
+            'sig' => MISSIVE_TRACK_FORMS_SECRET,
+            'sub' => $sub,
+            'sid' => missive_track_post_field('_mst_sid'),
+            'pid' => missive_track_post_field('_mst_pid'),
+            'path' => $path ? $path : '/',
+            'form' => $form_name ? $form_name : $plugin,
+            'plugin' => $plugin,
+        )),
+    ));
+}
+
+// Contact Form 7: mail sent
+add_action('wpcf7_mail_sent', function ($form) {
+    missive_track_form_sent(is_object($form) && method_exists($form, 'title') ? $form->title() : '', 'Contact Form 7');
+});
+// WPForms: entry processed
+add_action('wpforms_process_complete', function ($fields, $entry, $form_data) {
+    missive_track_form_sent(isset($form_data['settings']['form_title']) ? $form_data['settings']['form_title'] : '', 'WPForms');
+}, 10, 3);
+// Gravity Forms: entry saved (spam entries skipped)
+add_action('gform_after_submission', function ($entry, $form) {
+    if (is_array($entry) && isset($entry['status']) && $entry['status'] === 'spam') {
+        return;
+    }
+    missive_track_form_sent(isset($form['title']) ? $form['title'] : '', 'Gravity Forms');
+}, 10, 2);
+// Elementor Pro forms: record saved after validation
+add_action('elementor_pro/forms/new_record', function ($record) {
+    missive_track_form_sent(is_object($record) && method_exists($record, 'get_form_settings') ? $record->get_form_settings('form_name') : '', 'Elementor');
+});
+// Fluent Forms (new and old hook names; counted once)
+$missive_track_fluent = function ($entry_id, $data = null, $form = null) {
+    missive_track_form_sent(is_object($form) && isset($form->title) ? $form->title : '', 'Fluent Forms');
+};
+add_action('fluentform/submission_inserted', $missive_track_fluent, 10, 3);
+add_action('fluentform_submission_inserted', $missive_track_fluent, 10, 3);
+// Ninja Forms
+add_action('ninja_forms_after_submission', function ($form_data) {
+    missive_track_form_sent(isset($form_data['settings']['title']) ? $form_data['settings']['title'] : '', 'Ninja Forms');
+});
+// Formidable Forms
+add_action('frm_after_create_entry', function ($entry_id, $form_id) {
+    $name = '';
+    if (class_exists('FrmForm')) {
+        $form = FrmForm::getOne($form_id);
+        $name = ($form && !empty($form->name)) ? $form->name : '';
+    }
+    missive_track_form_sent($name, 'Formidable');
+}, 30, 2);
+// Forminator
+add_action('forminator_form_after_save_entry', function ($form_id, $response = null) {
+    if (is_array($response) && array_key_exists('success', $response) && !$response['success']) {
+        return;
+    }
+    missive_track_form_sent(get_the_title($form_id), 'Forminator');
+}, 10, 2);
+
 /* ── WooCommerce: a completed order is recorded once, with its total ── */
 add_action('woocommerce_thankyou', function ($order_id) {
     if (!$order_id || !function_exists('wc_get_order')) {
@@ -183,7 +288,7 @@ export function wordpressPluginZip(opts) {
       data: `=== Missive SEO Tracking ===
 Stable tag: ${PLUGIN_VERSION}
 
-Sends this site's visits to Missive SEO Intelligence: page views, visitors, sessions, traffic sources (including AI assistants), engaged time, scroll depth, clicks, rage and dead clicks, form submissions, calls/emails/WhatsApp clicks, downloads, outbound links, site search, JavaScript errors, page speed (Core Web Vitals) and WooCommerce add-to-cart and purchases.
+Sends this site's visits to Missive SEO Intelligence: page views, visitors, sessions, traffic sources (including AI assistants), engaged time, scroll depth, clicks, rage and dead clicks, form submissions (confirmed by the form plugin and this server), calls/emails/WhatsApp clicks, downloads, outbound links, site search, JavaScript errors, page speed (Core Web Vitals) and WooCommerce add-to-cart and purchases.
 
 No cookies are set and no IP addresses are stored. Visitor and session ids are random and kept in the visitor's browser (local storage).
 

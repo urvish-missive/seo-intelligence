@@ -5,6 +5,7 @@
 // errors…) are separate rows. Nothing personal is stored: no IP address,
 // visitor/session ids are random strings kept in the visitor's own browser.
 
+import crypto from 'crypto';
 import { Prisma } from '@prisma/client';
 import prisma from '../../config/database.js';
 import logger from '../../utils/logger.js';
@@ -15,9 +16,10 @@ const KEY_TTL_MS = 5 * 60 * 1000;
 const keyCache = new Map();
 const ID_RE = /^[a-z0-9]{8,24}$/;
 const EVENT_TYPES = new Set([
-  'outbound', 'download', 'form', 'contact', 'error', 'rage', 'dead', 'search', 'copy',
+  'outbound', 'download', 'form', 'form_attempt', 'contact', 'error', 'rage', 'dead', 'search', 'copy',
   'add_to_cart', 'purchase', 'lead', 'signup', 'video', 'custom',
 ]);
+const SUB_RE = /^[a-z0-9]{8,40}$/;
 const RETENTION_DAYS = 800; // about 26 months, so year-on-year always works
 
 const int = (v, max) => {
@@ -160,19 +162,17 @@ export async function collect(rawBody, { userAgent, origin, ip }) {
       cls = COALESCE(VALUES(cls), cls),
       loadMs = COALESCE(VALUES(loadMs), loadMs)`;
 
-  // Interactions sent with this update
-  const events = (Array.isArray(body.ev) ? body.ev : [])
-    .slice(0, 40)
-    .filter((e) => e && EVENT_TYPES.has(e.t))
-    .map((e) => {
-      const v = Number(e.v);
-      return Prisma.sql`(${site.websiteId}, ${local.date}, ${now}, ${pv.sid}, ${pv.id}, ${path}, ${e.t}, ${str(e.l, 500)}, ${str(e.g, 500)}, ${Number.isFinite(v) ? Math.max(Math.min(v, 999999999999), -999999999999) : null})`;
-    });
-  if (events.length) {
-    await prisma.$executeRaw`
-      INSERT INTO site_events (websiteId, date, ts, sessionId, pageviewId, path, type, label, target, value)
-      VALUES ${Prisma.join(events)}`;
-  }
+  // Interactions sent with this update. A sent form carries a one-time id, so
+  // the same submission reported by the browser and the server counts once.
+  const raw = (Array.isArray(body.ev) ? body.ev : []).slice(0, 40).filter((e) => e && EVENT_TYPES.has(e.t));
+  const events = raw.map((e) => {
+    const v = Number(e.v);
+    const sub = e.t === 'form' && SUB_RE.test(e.sb || '') ? e.sb : null;
+    const by = e.t === 'form' ? (e.cb === 'browser' ? 'browser' : e.cb === 'submit' ? 'submit' : null) : null;
+    return Prisma.sql`(${site.websiteId}, ${local.date}, ${now}, ${pv.sid}, ${pv.id}, ${path}, ${e.t}, ${str(e.l, 500)}, ${str(e.g, 500)}, ${Number.isFinite(v) ? Math.max(Math.min(v, 999999999999), -999999999999) : null}, ${sub}, ${by})`;
+  });
+  if (events.length) await insertEvents(events);
+  if (raw.some((e) => e.t === 'form')) await syncPageviewForms(site.websiteId, pv.id);
 
   // "Last data received", written at most once a minute per website
   if (!site.seenAt || now - site.seenAt > 60000) {
@@ -185,5 +185,69 @@ export async function collect(rawBody, { userAgent, origin, ip }) {
     }
   }
   cleanupOld().catch((err) => logger.warn(`Own tracking cleanup failed: ${err.message}`));
+  return { ok: true };
+}
+
+async function insertEvents(rows) {
+  await prisma.$executeRaw`
+    INSERT INTO site_events (websiteId, date, ts, sessionId, pageviewId, path, type, label, target, value, submissionId, confirmedBy)
+    VALUES ${Prisma.join(rows)}
+    ON DUPLICATE KEY UPDATE
+      confirmedBy = IF(confirmedBy <=> VALUES(confirmedBy), confirmedBy, 'both'),
+      label = IF(VALUES(confirmedBy) = 'server', VALUES(label), label),
+      target = IF(VALUES(confirmedBy) = 'server', VALUES(target), target),
+      sessionId = IF(sessionId = '', VALUES(sessionId), sessionId),
+      pageviewId = IF(pageviewId = '', VALUES(pageviewId), pageviewId),
+      path = IF(path = '/' AND VALUES(path) <> '/', VALUES(path), path)`;
+}
+
+/** The visit's form count = its distinct sent forms (never lower than before). */
+async function syncPageviewForms(websiteId, pageviewId) {
+  if (!pageviewId) return;
+  await prisma.$executeRaw`
+    UPDATE site_pageviews SET forms = GREATEST(forms, (
+      SELECT COUNT(*) FROM site_events WHERE websiteId = ${websiteId} AND pageviewId = ${pageviewId} AND type = 'form'))
+    WHERE websiteId = ${websiteId} AND id = ${pageviewId}`;
+}
+
+/**
+ * Secret the WordPress plugin signs server-side form reports with. Derived from
+ * the site key and this server's secret, so it is never in the page source.
+ */
+export function formSecret(siteKey) {
+  return crypto.createHmac('sha256', String(process.env.JWT_SECRET || '')).update(`missive-forms:${siteKey}`).digest('hex');
+}
+
+/**
+ * A form entry the website's server saved (sent by the WordPress plugin after the
+ * form plugin accepted it). Merged with the browser's report of the same submission.
+ * Body: { k, sig, sub?, sid?, pid?, path?, form?, plugin? }
+ */
+export async function collectServerForm(body) {
+  const key = String(body?.k || '');
+  if (!/^[A-Za-z0-9_-]{10,40}$/.test(key)) return { ok: false, reason: 'bad-key' };
+  const expected = Buffer.from(formSecret(key));
+  const given = Buffer.from(String(body?.sig || ''));
+  if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return { ok: false, reason: 'bad-signature' };
+  const site = await siteForKey(key);
+  if (!site) return { ok: false, reason: 'unknown-key' };
+  if (!site.enabled) return { ok: false, reason: 'disabled' };
+
+  const now = new Date();
+  const local = localParts(now, site.timezone);
+  const sub = SUB_RE.test(body.sub || '') ? body.sub : `srv${crypto.randomBytes(12).toString('hex')}`;
+  const sid = ID_RE.test(body.sid || '') ? body.sid : '';
+  const pid = ID_RE.test(body.pid || '') ? body.pid : '';
+  let path = String(body.path || '/');
+  try {
+    if (/^https?:/i.test(path)) path = new URL(path).pathname;
+  } catch {
+    path = '/';
+  }
+  path = path.slice(0, 700) || '/';
+  await insertEvents([
+    Prisma.sql`(${site.websiteId}, ${local.date}, ${now}, ${sid}, ${pid}, ${path}, 'form', ${str(body.form, 500) || 'form'}, ${str(body.plugin, 500)}, ${null}, ${sub}, 'server')`,
+  ]);
+  await syncPageviewForms(site.websiteId, pid);
   return { ok: true };
 }

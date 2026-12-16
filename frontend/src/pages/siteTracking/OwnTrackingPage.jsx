@@ -103,7 +103,7 @@ const METRICS = [
 ];
 
 const EVENT_LABELS = {
-  form: 'Form submissions', contact: 'Calls · email · WhatsApp', purchase: 'Orders', add_to_cart: 'Add to cart', lead: 'Leads', signup: 'Sign-ups',
+  form: 'Form submissions', form_attempt: 'Form attempts', contact: 'Calls · email · WhatsApp', purchase: 'Orders', add_to_cart: 'Add to cart', lead: 'Leads', signup: 'Sign-ups',
   search: 'Site searches', outbound: 'Outbound clicks', download: 'Downloads', video: 'Video plays', copy: 'Text copied',
   rage: 'Rage clicks', dead: 'Dead clicks', error: 'JavaScript errors', custom: 'Custom events',
 };
@@ -689,6 +689,83 @@ function ChannelTrend({ r }) {
       </div>
       <StartedNote date={startedOn} interval={r.interval} />
     </>
+  );
+}
+
+/** Form submissions: each sent form once, and how it was confirmed. */
+function FormSubmissions({ stats, onPickPage }) {
+  if (!stats) return null;
+  const pluginSent = stats.browser + stats.both;
+  const notSent = Math.max(0, stats.attempts - pluginSent);
+  const parts = [
+    { key: 'server', label: 'Confirmed by the website server', value: stats.server, color: SERIES[2], help: 'The form plugin saved the entry (passed its checks and spam protection) and the WordPress plugin reported it' },
+    { key: 'browser', label: 'Confirmed by the form plugin', value: stats.browser, color: SERIES[0], help: 'The form plugin showed its “sent” message in the browser' },
+    { key: 'submitOnly', label: 'Submitted (other forms)', value: stats.submitOnly, color: SERIES[3], help: 'Forms not built with a known form plugin: counted once per valid submit, repeat clicks ignored' },
+    { key: 'older', label: 'Before exact counting', value: stats.older, color: OTHER, help: 'Recorded before exact form counting, when every click on Submit counted' },
+  ].filter((p) => p.value > 0);
+  return (
+    <Card title="Form submissions" help="Each form that was actually sent counts once: failed checks, spam blocks and double clicks don't count">
+      <div className="flex flex-wrap items-end gap-x-8 gap-y-3 mb-3">
+        <div>
+          <div className="text-3xl font-semibold text-surface-900 tabular-nums">{num(stats.total)}</div>
+          <div className="text-2xs text-surface-500">forms sent</div>
+        </div>
+        {stats.attempts > 0 && (
+          <div>
+            <div className="text-lg font-semibold text-surface-900 tabular-nums">{pluginSent && stats.attempts ? `${Math.min(100, Math.round((pluginSent / stats.attempts) * 100))}%` : '—'}</div>
+            <div className="text-2xs text-surface-500" title="Sent ÷ times someone pressed Submit on a plugin form">success rate · {num(notSent)} not sent</div>
+          </div>
+        )}
+      </div>
+      {stats.total > 0 && (
+        <div className="flex h-2.5 rounded-full overflow-hidden gap-0.5 mb-2" role="img" aria-label="How form submissions were confirmed">
+          {parts.map((p) => (
+            <div key={p.key} style={{ width: `${(p.value / stats.total) * 100}%`, background: p.color }} />
+          ))}
+        </div>
+      )}
+      <div className="grid sm:grid-cols-2 gap-x-6 gap-y-1 mb-4">
+        {parts.map((p) => (
+          <div key={p.key} className="flex items-center gap-2 text-xs" title={p.help}>
+            <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: p.color }} />
+            <span className="text-surface-600 flex-1">{p.label}</span>
+            <span className="tabular-nums font-medium text-surface-900">{num(p.value)}</span>
+          </div>
+        ))}
+      </div>
+      {stats.unlinked > 0 && (
+        <p className="text-2xs text-surface-500 mb-3">
+          {num(stats.unlinked)} sent from browsers where the tracking script didn&apos;t run (blocked, or before cookie consent): counted here, but not linked to a visit or channel.
+        </p>
+      )}
+      {stats.total > 0 && stats.server === 0 && (
+        <p className="text-2xs text-amber-700 bg-amber-50 rounded px-2 py-1.5 mb-3">
+          No server confirmations yet. On WordPress, install the latest plugin from the Setup tab (version 1.1) so each entry is also confirmed by the website server.
+        </p>
+      )}
+      <div className="grid lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2">
+          <DataTable
+            rows={stats.byForm}
+            columns={[
+              { key: 'name', label: 'Form', render: (x) => <span className="block truncate max-w-[260px]" title={x.name}>{x.name}</span> },
+              { key: 'submissions', label: 'Sent' },
+              { key: 'server', label: 'Server ✓' },
+              { key: 'browser', label: 'Plugin ✓' },
+              { key: 'plugin', label: 'Built with', render: (x) => <span className="text-surface-500">{x.plugin || (x.submitOnly ? 'Other form' : '—')}</span> },
+              { key: 'lastAt', label: 'Last', format: (v) => (v ? new Date(v).toLocaleDateString() : '—') },
+            ]}
+            searchKey="name"
+            initialSort={{ key: 'submissions', dir: 'desc' }}
+            empty="No forms sent in this period."
+          />
+        </div>
+        <div>
+          <div className="text-2xs font-semibold uppercase tracking-wider text-surface-400 mb-2">Sent from page</div>
+          <BarList rows={stats.byPage} valueKey="submissions" valueLabel="Sent" onPick={onPickPage} color={SERIES[5]} />
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -1350,11 +1427,12 @@ export default function OwnTrackingPage() {
               <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3">
                 <Kpi label="Key actions" icon={Target} value={num(t.keyActions)} change={compare ? c.keyActions : null} />
                 <Kpi label="Conversion rate" value={t.conversionRate === null ? '—' : `${t.conversionRate}%`} change={compare ? c.conversionRate : null} />
-                <Kpi label="Forms" value={num(t.forms)} change={compare ? c.forms : null} />
+                <Kpi label="Forms sent" value={num(t.forms)} change={compare ? c.forms : null} help="Each form actually sent, counted once" />
                 <Kpi label="Calls · email · WhatsApp" value={num(t.contacts)} change={compare ? c.contacts : null} />
                 <Kpi label="Orders" value={num(t.purchases)} change={compare ? c.purchases : null} />
                 <Kpi label="Revenue" value={num(t.revenue)} change={compare ? c.revenue : null} help="WooCommerce order totals (store currency)" />
               </div>
+              <FormSubmissions stats={r.formStats} onPickPage={pick('page')} />
               <TrendCard
                 r={r}
                 metric={['actions', 'purchases', 'revenue'].includes(metric) ? metric : 'actions'}

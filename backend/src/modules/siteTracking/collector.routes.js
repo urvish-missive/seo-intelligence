@@ -13,7 +13,7 @@ import { fileURLToPath } from 'url';
 import rateLimit from 'express-rate-limit';
 import logger from '../../utils/logger.js';
 import { clientIp } from '../../middleware/rateLimiter.js';
-import { collect } from './collector.service.js';
+import { collect, collectServerForm } from './collector.service.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = fs.readFileSync(path.join(__dirname, 'tracker.client.js'), 'utf8');
@@ -55,6 +55,21 @@ router.post('/c', collectLimiter, express.text({ type: () => true, limit: '64kb'
   }
   // Always answer quickly and the same way, so nothing breaks on the website
   res.status(204).end();
+});
+
+// Form entries confirmed by the website's server (WordPress plugin), signed per site
+router.post('/f', collectLimiter, express.json({ type: () => true, limit: '8kb' }), async (req, res) => {
+  try {
+    const result = await collectServerForm(req.body);
+    if (!result.ok) {
+      logger.debug(`Own tracking: server form report dropped (${result.reason})`);
+      return res.status(result.reason === 'bad-signature' ? 403 : 400).json({ ok: false, reason: result.reason });
+    }
+    return res.status(204).end();
+  } catch (err) {
+    logger.warn(`Own tracking: could not store a server form report: ${err.message}`);
+    return res.status(500).json({ ok: false });
+  }
 });
 
 export default router;

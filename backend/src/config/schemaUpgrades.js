@@ -18,6 +18,14 @@ const COLUMNS = [
   // Own tracking: visitor city and region (looked up from the IP, which is not stored)
   { table: 'site_pageviews', column: 'city', definition: 'VARCHAR(100) NULL' },
   { table: 'site_pageviews', column: 'region', definition: 'VARCHAR(100) NULL' },
+  // Own tracking: each form submission once (browser and server reports merge), and how it was confirmed
+  { table: 'site_events', column: 'submissionId', definition: 'VARCHAR(40) NULL' },
+  { table: 'site_events', column: 'confirmedBy', definition: 'VARCHAR(10) NULL' },
+];
+
+// Indexes added after the table existed: { table, name, sql }
+const INDEXES = [
+  { table: 'site_events', name: 'site_events_site_submission_uq', sql: 'ADD UNIQUE INDEX site_events_site_submission_uq (websiteId, submissionId)' },
 ];
 
 // New tables, matching prisma/schema.prisma; created only if missing
@@ -149,6 +157,16 @@ export async function applySchemaUpgrades() {
     // Identifiers come from the fixed list above, never from input
     await prisma.$executeRawUnsafe(`ALTER TABLE \`${table}\` ADD COLUMN \`${column}\` ${definition}`);
     logger.info(`Database: added column ${table}.${column}`);
+  }
+
+  for (const { table, name, sql } of INDEXES) {
+    const rows = await prisma.$queryRaw`
+      SELECT COUNT(*) AS n FROM information_schema.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ${table} AND INDEX_NAME = ${name}`;
+    if (Number(rows[0]?.n) > 0) continue;
+    // Fixed list above, never from input
+    await prisma.$executeRawUnsafe(`ALTER TABLE \`${table}\` ${sql}`);
+    logger.info(`Database: added index ${table}.${name}`);
   }
 
   await applyMemberAccounts();

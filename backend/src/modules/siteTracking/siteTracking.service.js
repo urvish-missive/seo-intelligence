@@ -7,7 +7,7 @@ import { Prisma } from '@prisma/client';
 import prisma from '../../config/database.js';
 import { env } from '../../config/environment.js';
 import { BadRequestError, NotFoundError } from '../../middleware/errorHandler.js';
-import { forgetTrackingKey } from './collector.service.js';
+import { forgetTrackingKey, formSecret } from './collector.service.js';
 import { wordpressPluginZip } from './wpPlugin.js';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -164,7 +164,8 @@ export const siteTrackingService = {
   async pluginZip(workspaceId, websiteId, req) {
     const w = await website(workspaceId, websiteId);
     const k = await keyRow(websiteId);
-    const buffer = wordpressPluginZip({ siteKey: k.siteKey, scriptUrl: `${publicApiBase(req)}/t/m.js`, siteName: w.name });
+    const api = publicApiBase(req);
+    const buffer = wordpressPluginZip({ siteKey: k.siteKey, scriptUrl: `${api}/t/m.js`, siteName: w.name, formsUrl: `${api}/t/f`, formsSecret: formSecret(k.siteKey) });
     return { buffer, fileName: `missive-seo-tracking-${w.domain.replace(/[^a-z0-9.-]+/gi, '-')}.zip` };
   },
 
@@ -217,7 +218,8 @@ export const siteTrackingService = {
               FROM site_pageviews WHERE ${filter} GROUP BY sessionId) x`;
       const [e] = await prisma.$queryRaw`
         SELECT SUM(type = 'purchase') AS purchases, SUM(CASE WHEN type = 'purchase' THEN value ELSE 0 END) AS revenue,
-               SUM(type = 'add_to_cart') AS addToCart, SUM(type IN ('lead','signup')) AS leads, SUM(type = 'search') AS searches
+               SUM(type = 'add_to_cart') AS addToCart, SUM(type IN ('lead','signup')) AS leads, SUM(type = 'search') AS searches,
+               SUM(type = 'form') AS forms
         FROM site_events WHERE ${evFilter}`;
       const [cv] = await prisma.$queryRaw`
         SELECT COUNT(DISTINCT sessionId) AS converted FROM (
@@ -225,7 +227,8 @@ export const siteTrackingService = {
           UNION SELECT sessionId FROM site_events WHERE ${evFilter} AND type IN ('purchase', 'lead', 'signup')
         ) x`;
       const sessions = n(s.sessions);
-      const keyActions = n(pv.forms) + n(pv.contacts) + n(e.purchases) + n(e.leads);
+      // Forms: each sent submission once (browser and server reports merged)
+      const keyActions = n(e.forms) + n(pv.contacts) + n(e.purchases) + n(e.leads);
       return {
         visitors: n(pv.visitors),
         newVisitors: n(pv.newVisitors),
@@ -242,7 +245,7 @@ export const siteTrackingService = {
         quickExits: n(pv.quickExits),
         errors: n(pv.errors),
         outbound: n(pv.outbound),
-        forms: n(pv.forms),
+        forms: n(e.forms),
         downloads: n(pv.downloads),
         contacts: n(pv.contacts),
         searches: n(e.searches),
@@ -365,6 +368,41 @@ export const siteTrackingService = {
     ).map((r) => ({ weekday: n(r.weekday), hour: n(r.hour), pageviews: n(r.pageviews) }));
 
     // Interactions: count per type and the most common labels
+    // Form submissions: how each was confirmed, and attempts that didn't go through
+    const [fs1] = await prisma.$queryRaw`
+      SELECT SUM(type = 'form') AS total,
+             SUM(type = 'form' AND confirmedBy IN ('server', 'both')) AS server,
+             SUM(type = 'form' AND confirmedBy = 'both') AS bothConfirmed,
+             SUM(type = 'form' AND confirmedBy = 'browser') AS browser,
+             SUM(type = 'form' AND confirmedBy = 'submit') AS submitOnly,
+             SUM(type = 'form' AND confirmedBy IS NULL) AS older,
+             SUM(type = 'form' AND sessionId = '') AS unlinked,
+             SUM(type = 'form_attempt') AS attempts
+      FROM site_events WHERE ${curEv}`;
+    const formRows = await prisma.$queryRaw`
+      SELECT label AS name, COUNT(*) AS submissions,
+             SUM(confirmedBy IN ('server', 'both')) AS server, SUM(confirmedBy = 'browser') AS browser,
+             SUM(confirmedBy = 'submit') AS submitOnly, SUM(confirmedBy IS NULL) AS older,
+             MAX(CASE WHEN confirmedBy IN ('server', 'both') THEN target END) AS plugin, COUNT(DISTINCT path) AS pages, MAX(ts) AS lastAt
+      FROM site_events WHERE ${curEv} AND type = 'form' GROUP BY label ORDER BY submissions DESC LIMIT 50`;
+    const formPages = await prisma.$queryRaw`
+      SELECT path AS name, COUNT(*) AS submissions FROM site_events WHERE ${curEv} AND type = 'form' GROUP BY path ORDER BY submissions DESC LIMIT 20`;
+    const formStats = {
+      total: n(fs1.total),
+      server: n(fs1.server),
+      both: n(fs1.bothConfirmed),
+      browser: n(fs1.browser),
+      submitOnly: n(fs1.submitOnly),
+      older: n(fs1.older),
+      unlinked: n(fs1.unlinked),
+      attempts: n(fs1.attempts),
+      byForm: formRows.map((r) => ({
+        name: r.name || 'form', submissions: n(r.submissions), server: n(r.server), browser: n(r.browser),
+        submitOnly: n(r.submitOnly), older: n(r.older), plugin: r.plugin, pages: n(r.pages), lastAt: r.lastAt,
+      })),
+      byPage: formPages.map((r) => ({ name: r.name, submissions: n(r.submissions) })),
+    };
+
     const eventTypes = (await prisma.$queryRaw`SELECT type, COUNT(*) AS count, SUM(value) AS value FROM site_events WHERE ${curEv} GROUP BY type`).map((r) => ({
       type: r.type,
       count: n(r.count),
@@ -521,6 +559,7 @@ export const siteTrackingService = {
       heatmap,
       eventTypes,
       eventsByType,
+      formStats,
       speed,
       slowPages,
     };

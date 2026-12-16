@@ -122,9 +122,11 @@
     }
   }
 
-  function push(type, label, target, value) {
+  function push(type, label, target, value, extra) {
     if (queue.length > 200) return;
-    queue.push({ t: type, l: clip(label, 500), g: clip(target, 500), v: value == null ? undefined : value });
+    var item = { t: type, l: clip(label, 500), g: clip(target, 500), v: value == null ? undefined : value };
+    if (extra) { item.sb = extra.sb; item.cb = extra.cb; }
+    queue.push(item);
     if (queue.length >= 10) send(false);
   }
 
@@ -258,15 +260,133 @@
     }
   }
 
+  // ── forms: count a form only once it has really been sent ─────────────
+  // Known WordPress form plugins report success themselves, so failed checks,
+  // spam blocks and double clicks never count. Other forms count once per valid
+  // submit. Hidden fields carry the visit and a one-time submission id, so the
+  // WordPress plugin can confirm the same submission from the server without
+  // counting it twice.
+  var FORM_KINDS = [
+    ['cf7', 'form.wpcf7-form'],
+    ['wpforms', 'form.wpforms-form'],
+    ['gravity', 'form[id^="gform_"]'],
+    ['elementor', 'form.elementor-form'],
+    ['fluent', 'form.frm-fluent-form'],
+    ['formidable', 'form.frm-show-form'],
+    ['forminator', 'form.forminator-custom-form']
+  ];
+  var lastForm = {}, lastGeneric = {};
+  function subId() { return rid() + rid().slice(0, 8); }
+  function formKind(f) {
+    for (var i = 0; i < FORM_KINDS.length; i++) {
+      try { if (f && f.matches && f.matches(FORM_KINDS[i][1])) return FORM_KINDS[i][0]; } catch (e) { /* old browser */ }
+    }
+    return '';
+  }
+  function formName(f) {
+    if (!f || !f.getAttribute) return 'form';
+    var box = f.closest && f.closest('section,div');
+    var heading = box ? (box.querySelector('h1,h2,h3,h4') || {}).innerText : '';
+    var name = f.getAttribute('id') || f.getAttribute('name') || f.getAttribute('aria-label') || heading || (f.getAttribute('action') || '').split('?')[0] || 'form';
+    return clip(String(name).replace(/\s+/g, ' ').trim(), 200);
+  }
+  function visitFields(sub) {
+    return { _mst_sub: sub, _mst_sid: session ? session.id : '', _mst_pid: pv ? pv.id : '', _mst_path: location.pathname };
+  }
+  function stamp(f) {
+    if (!f._mstSub) f._mstSub = subId();
+    var vals = visitFields(f._mstSub);
+    for (var k in vals) {
+      var input = f.querySelector('input[name="' + k + '"]');
+      if (!input) { input = d.createElement('input'); input.type = 'hidden'; input.name = k; f.appendChild(input); }
+      input.value = vals[k];
+    }
+  }
   function onSubmit(ev) {
     if (!pv) return;
     var f = ev.target;
     if (!f || f.tagName !== 'FORM') return;
     if (/(^|\/)(\?s=|search)/i.test(f.getAttribute('action') || '') || f.getAttribute('role') === 'search' || f.querySelector('input[name="s"]')) return; // site search is counted on the results page
+    var kind = formKind(f);
+    if (kind) {
+      // Plugin form: note the attempt; it counts when the plugin confirms it was sent
+      stamp(f);
+      lastForm[kind] = f;
+      if (kind === 'gravity') lastForm['gravity:' + f.id.replace('gform_', '')] = f;
+      push('form_attempt', formName(f), location.pathname);
+      return;
+    }
+    // Any other form: a valid submit counts once (repeat clicks within 5 s are ignored)
+    if (f.checkValidity && !f.noValidate && !f.checkValidity()) return;
+    var name = formName(f);
+    if (lastGeneric[name] && now() - lastGeneric[name] < 5000) return;
+    lastGeneric[name] = now();
     pv.fm += 1;
-    var heading = f.closest && f.closest('section,div') ? (f.closest('section,div').querySelector('h1,h2,h3,h4') || {}).innerText : '';
-    var name = f.getAttribute('id') || f.getAttribute('name') || f.getAttribute('aria-label') || heading || (f.getAttribute('action') || '').split('?')[0] || 'form';
-    push('form', clip(String(name).replace(/\s+/g, ' ').trim(), 200), location.pathname);
+    push('form', name, location.pathname, null, { sb: subId(), cb: 'submit' });
+  }
+  // A plugin said the form was sent
+  function formDone(f, kind, label) {
+    if (!pv) return;
+    // Some plugins announce one success more than once: count it once
+    var last = f ? f._mstDone : lastForm[kind + ':done'];
+    if (last && now() - last < 3000) return;
+    if (f) f._mstDone = now(); else lastForm[kind + ':done'] = now();
+    var sub = (f && f._mstSub) || (!f && lastForm[kind + ':sub']) || subId();
+    if (f) f._mstSub = null; // the next submission gets a new id
+    lastForm[kind + ':sub'] = null;
+    pv.fm += 1;
+    push('form', label || formName(f), location.pathname, null, { sb: sub, cb: 'browser' });
+    send(false);
+  }
+  function hookFormPlugins() {
+    // Contact Form 7
+    d.addEventListener('wpcf7mailsent', function (e) {
+      var t = e.target;
+      formDone(t && t.tagName === 'FORM' ? t : (t && t.querySelector && t.querySelector('form')) || lastForm.cf7, 'cf7');
+    }, true);
+    // HubSpot embedded forms
+    w.addEventListener('message', function (e) {
+      var m = e && e.data;
+      if (m && m.type === 'hsFormCallback' && m.eventName === 'onFormSubmitted') formDone(null, 'hubspot', 'HubSpot form ' + clip(m.id, 60));
+    });
+    // Plugins that announce success with jQuery events
+    var jqTries = 0;
+    (function jq() {
+      var $ = w.jQuery;
+      if (!$ || !$.fn || !$.fn.on) { if (jqTries++ < 20) setTimeout(jq, 500); return; }
+      var $d = $(d);
+      var own = function (kind) {
+        return function (e) { var t = e.target; formDone(formKind(t) === kind ? t : lastForm[kind], kind); };
+      };
+      $d.on('wpformsAjaxSubmitSuccess', own('wpforms'));
+      $d.on('submit_success', function (e) { if (formKind(e.target) === 'elementor') formDone(e.target, 'elementor'); });
+      $d.on('fluentform_submission_success', own('fluent'));
+      $d.on('forminator:form:submit:success', own('forminator'));
+      $d.on('frmFormComplete', function (e, form) { var t = form && form.tagName ? form : form && form[0]; formDone(t || lastForm.formidable, 'formidable'); });
+      $d.on('gform_confirmation_loaded', function (e, id) { formDone(lastForm['gravity:' + id] || lastForm.gravity, 'gravity'); });
+      // Ninja Forms sends its own data, so add the visit fields to its request
+      if ($.ajaxPrefilter) {
+        $.ajaxPrefilter(function (o) {
+          if (typeof o.data === 'string' && o.data.indexOf('action=nf_ajax_submit') !== -1) {
+            var sub = subId(), vals = visitFields(sub), extra = [];
+            lastForm['ninja:sub'] = sub;
+            for (var k in vals) extra.push(k + '=' + encodeURIComponent(vals[k]));
+            o.data += '&' + extra.join('&');
+            push('form_attempt', 'Ninja form', location.pathname);
+          }
+        });
+      }
+    })();
+    // Ninja Forms success
+    var nfTries = 0;
+    (function nf() {
+      if (!w.nfRadio || !w.nfRadio.channel) { if (nfTries++ < 20) setTimeout(nf, 500); return; }
+      w.nfRadio.channel('forms').on('submit:response', function (res) {
+        var errs = res && res.errors;
+        var failed = errs && (Array.isArray(errs) ? errs.length : Object.keys(errs).length);
+        if (res && !failed) formDone(null, 'ninja', (res.data && res.data.settings && res.data.settings.title) || 'Ninja form');
+      });
+    })();
   }
 
   var errorsThisPage = 0;
@@ -280,6 +400,7 @@
   function listen() {
     d.addEventListener('click', onClick, true);
     d.addEventListener('submit', onSubmit, true);
+    hookFormPlugins();
     d.addEventListener('copy', function () { if (pv) { pv.cp += 1; push('copy', 'Copied text', location.pathname, String(w.getSelection ? w.getSelection() : '').length); } }, true);
     ['mousemove', 'keydown', 'touchstart', 'wheel'].forEach(function (t) { d.addEventListener(t, active, { passive: true, capture: true }); });
     w.addEventListener('scroll', function () { active(); clearTimeout(scrollTimer); scrollTimer = setTimeout(measureScroll, 150); }, { passive: true });
