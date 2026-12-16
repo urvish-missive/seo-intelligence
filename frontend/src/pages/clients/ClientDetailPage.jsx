@@ -245,36 +245,38 @@ export default function ClientDetailPage() {
             </div>
           ) : (
             <div className="card overflow-hidden">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Domain</th>
-                    <th>Name</th>
-                    <th>Status</th>
-                    <th>Created</th>
-                    <th className="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {client.websites.map((ws) => (
-                    <tr key={ws.id}>
-                      <td className="font-medium text-surface-900">{ws.domain}</td>
-                      <td>{ws.name}</td>
-                      <td>
-                        <StatusBadge status={ws.status} />
-                      </td>
-                      <td className="text-xs text-surface-400">
-                        {new Date(ws.createdAt).toLocaleDateString()}
-                      </td>
-                      <td className="text-right">
-                        <Link to={`/websites/${ws.id}`} className="btn-ghost btn-sm">
-                          Manage
-                        </Link>
-                      </td>
+              <div className="table-container">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Domain</th>
+                      <th>Name</th>
+                      <th>Status</th>
+                      <th>Created</th>
+                      <th className="text-right">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {client.websites.map((ws) => (
+                      <tr key={ws.id}>
+                        <td className="font-medium text-surface-900">{ws.domain}</td>
+                        <td>{ws.name}</td>
+                        <td>
+                          <StatusBadge status={ws.status} />
+                        </td>
+                        <td className="text-xs text-surface-400">
+                          {new Date(ws.createdAt).toLocaleDateString()}
+                        </td>
+                        <td className="text-right">
+                          <Link to={`/websites/${ws.id}`} className="btn-ghost btn-sm">
+                            Manage
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>
@@ -296,36 +298,38 @@ export default function ClientDetailPage() {
             </div>
           ) : (
             <div className="card overflow-hidden">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Member</th>
-                    <th>Email</th>
-                    <th>Assigned Date</th>
-                    <th className="text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {client.assignedMembers.map((am) => (
-                    <tr key={am.id}>
-                      <td className="font-semibold text-surface-900">{am.user.name}</td>
-                      <td className="text-surface-600">{am.user.email}</td>
-                      <td className="text-xs text-surface-400">
-                        {new Date(am.assignedAt).toLocaleDateString()}
-                      </td>
-                      <td className="text-right">
-                        <button
-                          onClick={() => handleUnassign(am.user.id)}
-                          className="text-danger-500 hover:text-danger-700 text-xs font-medium inline-flex items-center gap-1"
-                        >
-                          <UserX className="w-3.5 h-3.5" />
-                          Unassign
-                        </button>
-                      </td>
+              <div className="table-container">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Member</th>
+                      <th>Email</th>
+                      <th>Assigned Date</th>
+                      <th className="text-right">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {client.assignedMembers.map((am) => (
+                      <tr key={am.id}>
+                        <td className="font-semibold text-surface-900">{am.user.name}</td>
+                        <td className="text-surface-600">{am.user.email}</td>
+                        <td className="text-xs text-surface-400">
+                          {new Date(am.assignedAt).toLocaleDateString()}
+                        </td>
+                        <td className="text-right">
+                          <button
+                            onClick={() => handleUnassign(am.user.id)}
+                            className="text-danger-500 hover:text-danger-700 text-xs font-medium inline-flex items-center gap-1"
+                          >
+                            <UserX className="w-3.5 h-3.5" />
+                            Unassign
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </div>

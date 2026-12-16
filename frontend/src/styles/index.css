@@ -128,11 +128,11 @@
   }
 
   .table th {
-    @apply px-4 py-3 font-medium text-surface-500 text-xs uppercase tracking-wider;
+    @apply px-3 sm:px-4 py-3 font-medium text-surface-500 text-xs uppercase tracking-wider whitespace-nowrap;
   }
 
   .table td {
-    @apply px-4 py-3 text-surface-700 border-b border-surface-100;
+    @apply px-3 sm:px-4 py-3 text-surface-700 border-b border-surface-100;
   }
 
   .table tbody tr:hover {

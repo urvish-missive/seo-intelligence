@@ -351,7 +351,7 @@ export function ClarityCsvImporter({ workspaceId, websiteId }) {
                     {p.pagesCount > 0 && <span className="badge-blue">{p.pagesCount} pages</span>}
                   </div>
                   {p.split?.length > 0 && (
-                    <div className="border border-surface-200 rounded-lg overflow-hidden">
+                    <div className="border border-surface-200 rounded-lg overflow-x-auto">
                       <table className="w-full text-xs">
                         <thead className="bg-surface-50 text-2xs text-surface-500 uppercase tracking-wider">
                           <tr>

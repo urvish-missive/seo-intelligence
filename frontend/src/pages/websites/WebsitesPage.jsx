@@ -202,95 +202,97 @@ export default function WebsitesPage() {
         />
       ) : (
         <div className="card overflow-hidden">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Domain / Name</th>
-                <th>Client</th>
-                <th>Integrations</th>
-                <th>Status</th>
-                <th>Registered</th>
-                <th className="text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {websites.map((ws) => (
-                <tr key={ws.id}>
-                  <td>
-                    <div className="font-semibold text-surface-900 flex items-center gap-1.5">
-                      <Globe className="w-3.5 h-3.5 text-surface-400" />
-                      <Link to={`/websites/${ws.id}`} className="hover:text-brand-600">
-                        {ws.domain}
-                      </Link>
-                    </div>
-                    <div className="text-2xs text-surface-400">{ws.name}</div>
-                  </td>
-                  <td>
-                    <Link
-                      to={`/clients/${ws.client.id}`}
-                      className="text-xs font-medium text-surface-700 hover:text-brand-600 flex items-center gap-1"
-                    >
-                      <Building2 className="w-3.5 h-3.5 text-surface-400" />
-                      {ws.client.name}
-                    </Link>
-                  </td>
-                  <td>
-                    <div className="flex gap-1">
-                      {['GA4', 'GSC', 'CLARITY', 'BING'].map((type) => {
-                        const integration = ws.integrations?.find((i) => i.integrationType === type);
-                        // A sync in progress is still a connected integration
-                        const isConnected = ['CONNECTED', 'SYNCING'].includes(integration?.status);
-                        return (
-                          <span
-                            key={type}
-                            title={`${type}: ${isConnected ? 'Connected' : 'Not Connected'}`}
-                            className={`px-1.5 py-0.5 rounded text-2xs font-bold ${
-                              isConnected
-                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                : 'bg-surface-100 text-surface-400'
-                            }`}
-                          >
-                            {type}
-                          </span>
-                        );
-                      })}
-                    </div>
-                  </td>
-                  <td>
-                    <StatusBadge status={ws.status} />
-                  </td>
-                  <td className="text-xs text-surface-400">
-                    {new Date(ws.createdAt).toLocaleDateString()}
-                  </td>
-                  <td className="text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Link to={`/websites/${ws.id}`} className="btn-ghost btn-sm text-surface-600">
-                        Details
-                      </Link>
-                      {permissions.includes('websites.archive') && (
-                        <button
-                          onClick={() => handleArchive(ws.id)}
-                          title="Toggle Archive"
-                          className="p-1.5 text-surface-400 hover:text-amber-600 rounded"
-                        >
-                          <Archive className="w-4 h-4" />
-                        </button>
-                      )}
-                      {permissions.includes('websites.delete') && (
-                        <button
-                          onClick={() => handleDelete(ws.id, ws.domain)}
-                          title="Delete Website"
-                          className="p-1.5 text-surface-400 hover:text-danger-600 rounded"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </td>
+          <div className="table-container">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Domain / Name</th>
+                  <th>Client</th>
+                  <th>Integrations</th>
+                  <th>Status</th>
+                  <th>Registered</th>
+                  <th className="text-right">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {websites.map((ws) => (
+                  <tr key={ws.id}>
+                    <td>
+                      <div className="font-semibold text-surface-900 flex items-center gap-1.5">
+                        <Globe className="w-3.5 h-3.5 text-surface-400" />
+                        <Link to={`/websites/${ws.id}`} className="hover:text-brand-600">
+                          {ws.domain}
+                        </Link>
+                      </div>
+                      <div className="text-2xs text-surface-400">{ws.name}</div>
+                    </td>
+                    <td>
+                      <Link
+                        to={`/clients/${ws.client.id}`}
+                        className="text-xs font-medium text-surface-700 hover:text-brand-600 flex items-center gap-1"
+                      >
+                        <Building2 className="w-3.5 h-3.5 text-surface-400" />
+                        {ws.client.name}
+                      </Link>
+                    </td>
+                    <td>
+                      <div className="flex gap-1">
+                        {['GA4', 'GSC', 'CLARITY', 'BING'].map((type) => {
+                          const integration = ws.integrations?.find((i) => i.integrationType === type);
+                          // A sync in progress is still a connected integration
+                          const isConnected = ['CONNECTED', 'SYNCING'].includes(integration?.status);
+                          return (
+                            <span
+                              key={type}
+                              title={`${type}: ${isConnected ? 'Connected' : 'Not Connected'}`}
+                              className={`px-1.5 py-0.5 rounded text-2xs font-bold ${
+                                isConnected
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-surface-100 text-surface-400'
+                              }`}
+                            >
+                              {type}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </td>
+                    <td>
+                      <StatusBadge status={ws.status} />
+                    </td>
+                    <td className="text-xs text-surface-400">
+                      {new Date(ws.createdAt).toLocaleDateString()}
+                    </td>
+                    <td className="text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Link to={`/websites/${ws.id}`} className="btn-ghost btn-sm text-surface-600">
+                          Details
+                        </Link>
+                        {permissions.includes('websites.archive') && (
+                          <button
+                            onClick={() => handleArchive(ws.id)}
+                            title="Toggle Archive"
+                            className="p-1.5 text-surface-400 hover:text-amber-600 rounded"
+                          >
+                            <Archive className="w-4 h-4" />
+                          </button>
+                        )}
+                        {permissions.includes('websites.delete') && (
+                          <button
+                            onClick={() => handleDelete(ws.id, ws.domain)}
+                            title="Delete Website"
+                            className="p-1.5 text-surface-400 hover:text-danger-600 rounded"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

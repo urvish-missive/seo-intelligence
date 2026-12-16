@@ -1392,116 +1392,118 @@ export default function ChartsPage() {
       {/* Data table */}
       {hasData && (
         <div className="card overflow-hidden">
-          <table className="w-full text-sm">
-            <thead className="bg-surface-50 text-xs text-surface-500 uppercase tracking-wider">
-              {mode === 'single' && periodB ? (
-                <tr>
-                  <th className="text-left font-semibold px-5 py-2.5">
-                    <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm" style={{ background: color }} />Month</span>
-                  </th>
-                  <th className="text-right font-semibold px-5 py-2.5">{chart.meta.metricLabel}</th>
-                  <th className="text-left font-semibold px-5 py-2.5">
-                    <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm" style={{ background: PERIOD_B_COLOR }} />Compared month</span>
-                  </th>
-                  <th className="text-right font-semibold px-5 py-2.5">{chart.meta.metricLabel}</th>
-                  <th className="text-right font-semibold px-5 py-2.5">Change</th>
-                </tr>
-              ) : mode === 'single' ? (
-                <tr>
-                  <th className="text-left font-semibold px-5 py-2.5">Month</th>
-                  <th className="text-right font-semibold px-5 py-2.5">{chart.meta.metricLabel}</th>
-                  <th className="text-right font-semibold px-5 py-2.5">vs previous month</th>
-                  <th className="text-right font-semibold px-5 py-2.5">Days with data</th>
-                </tr>
-              ) : (
-                <tr>
-                  <th className="text-left font-semibold px-5 py-2.5">Month</th>
-                  {chart.meta.series.map((s) => (
-                    <th key={s.key} className="text-right font-semibold px-5 py-2.5" title={s.label}>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="w-2 h-2 rounded-sm" style={{ background: s.color }} />
-                        {s.letter}
-                      </span>
-                      <span className="block text-[10px] font-normal normal-case text-surface-400 max-w-[180px] truncate ml-auto">{s.label}</span>
+          <div className="table-container">
+            <table className="w-full text-sm">
+              <thead className="bg-surface-50 text-xs text-surface-500 uppercase tracking-wider">
+                {mode === 'single' && periodB ? (
+                  <tr>
+                    <th className="text-left font-semibold px-5 py-2.5">
+                      <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm" style={{ background: color }} />Month</span>
                     </th>
-                  ))}
-                  {chart.meta.series.slice(1).filter((x) => x.unit === chart.meta.series[0].unit).map((s) => (
-                    <th key={`${s.key}-vs`} className="text-right font-semibold px-5 py-2.5">
-                      {s.letter} vs A
+                    <th className="text-right font-semibold px-5 py-2.5">{chart.meta.metricLabel}</th>
+                    <th className="text-left font-semibold px-5 py-2.5">
+                      <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm" style={{ background: PERIOD_B_COLOR }} />Compared month</span>
                     </th>
-                  ))}
-                </tr>
-              )}
-            </thead>
-            <tbody className="divide-y divide-surface-100">
-              {[...chart.rows].reverse().map((r) =>
-                mode === 'single' && periodB ? (
-                  <tr
-                    key={r.key}
-                    className={r.month ? 'hover:bg-brand-50/40 cursor-pointer' : ''}
-                    onClick={r.month ? () => setDetailMonth(r.month) : undefined}
-                    title={r.month ? 'Open this month in detail' : undefined}
-                  >
-                    <td className="px-5 py-2.5 text-surface-800">
-                      {r.fullLabelA}
-                      {r.partial && <span className="badge-yellow ml-2">Partial</span>}
-                    </td>
-                    <td className="px-5 py-2.5 text-right tabular-nums font-medium">{formatValue(r.value, unit)}</td>
-                    <td className="px-5 py-2.5 text-surface-600">
-                      {r.fullLabelB}
-                      {r.partialB && <span className="badge-yellow ml-2">Partial</span>}
-                    </td>
-                    <td className="px-5 py-2.5 text-right tabular-nums text-surface-600">{formatValue(r.valueB, unit)}</td>
-                    <td className="px-5 py-2.5 text-right text-xs">
-                      <ChangeBadge value={r.vsB} lowerIsBetter={chart.meta.lowerIsBetter} />
-                    </td>
+                    <th className="text-right font-semibold px-5 py-2.5">{chart.meta.metricLabel}</th>
+                    <th className="text-right font-semibold px-5 py-2.5">Change</th>
                   </tr>
                 ) : mode === 'single' ? (
-                  <tr key={r.month} className="hover:bg-brand-50/40 cursor-pointer" onClick={() => setDetailMonth(r.month)} title="Open this month in detail">
-                    <td className="px-5 py-2.5 text-surface-800">
-                      {r.fullLabel}
-                      {r.partial && <span className="badge-yellow ml-2">Partial</span>}
-                      {r.source === 'csv' && (
-                        <span className="badge-blue ml-2" title="From an imported Clarity dashboard CSV">
-                          CSV
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-5 py-2.5 text-right tabular-nums font-medium">{formatValue(r.value, unit)}</td>
-                    <td className="px-5 py-2.5 text-right text-xs">
-                      <ChangeBadge value={r.change} lowerIsBetter={chart.meta.lowerIsBetter} />
-                    </td>
-                    <td className="px-5 py-2.5 text-right tabular-nums text-surface-500 text-xs">
-                      {r.daysWithData} / {r.expectedDays}
-                    </td>
+                  <tr>
+                    <th className="text-left font-semibold px-5 py-2.5">Month</th>
+                    <th className="text-right font-semibold px-5 py-2.5">{chart.meta.metricLabel}</th>
+                    <th className="text-right font-semibold px-5 py-2.5">vs previous month</th>
+                    <th className="text-right font-semibold px-5 py-2.5">Days with data</th>
                   </tr>
                 ) : (
-                  <tr key={r.month} className="hover:bg-brand-50/40 cursor-pointer" onClick={() => setDetailMonth(r.month)} title="Open this month in detail">
-                    <td className="px-5 py-2.5 text-surface-800">{r.fullLabel}</td>
+                  <tr>
+                    <th className="text-left font-semibold px-5 py-2.5">Month</th>
                     {chart.meta.series.map((s) => (
-                      <td key={s.key} className="px-5 py-2.5 text-right tabular-nums">
-                        {formatValue(r[s.key], s.unit)}
-                        {r[`${s.key}Csv`] && <span className="badge-blue ml-1.5">CSV</span>}
-                        {r[`${s.key}Partial`] && (
-                          <span className="block text-2xs text-amber-600">
-                            {r[`${s.key}Days`] >= r.expectedDays ? 'month so far' : `${r[`${s.key}Days`]} of ${r.expectedDays} days`}
+                      <th key={s.key} className="text-right font-semibold px-5 py-2.5" title={s.label}>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2 h-2 rounded-sm" style={{ background: s.color }} />
+                          {s.letter}
+                        </span>
+                        <span className="block text-[10px] font-normal normal-case text-surface-400 max-w-[180px] truncate ml-auto">{s.label}</span>
+                      </th>
+                    ))}
+                    {chart.meta.series.slice(1).filter((x) => x.unit === chart.meta.series[0].unit).map((s) => (
+                      <th key={`${s.key}-vs`} className="text-right font-semibold px-5 py-2.5">
+                        {s.letter} vs A
+                      </th>
+                    ))}
+                  </tr>
+                )}
+              </thead>
+              <tbody className="divide-y divide-surface-100">
+                {[...chart.rows].reverse().map((r) =>
+                  mode === 'single' && periodB ? (
+                    <tr
+                      key={r.key}
+                      className={r.month ? 'hover:bg-brand-50/40 cursor-pointer' : ''}
+                      onClick={r.month ? () => setDetailMonth(r.month) : undefined}
+                      title={r.month ? 'Open this month in detail' : undefined}
+                    >
+                      <td className="px-5 py-2.5 text-surface-800">
+                        {r.fullLabelA}
+                        {r.partial && <span className="badge-yellow ml-2">Partial</span>}
+                      </td>
+                      <td className="px-5 py-2.5 text-right tabular-nums font-medium">{formatValue(r.value, unit)}</td>
+                      <td className="px-5 py-2.5 text-surface-600">
+                        {r.fullLabelB}
+                        {r.partialB && <span className="badge-yellow ml-2">Partial</span>}
+                      </td>
+                      <td className="px-5 py-2.5 text-right tabular-nums text-surface-600">{formatValue(r.valueB, unit)}</td>
+                      <td className="px-5 py-2.5 text-right text-xs">
+                        <ChangeBadge value={r.vsB} lowerIsBetter={chart.meta.lowerIsBetter} />
+                      </td>
+                    </tr>
+                  ) : mode === 'single' ? (
+                    <tr key={r.month} className="hover:bg-brand-50/40 cursor-pointer" onClick={() => setDetailMonth(r.month)} title="Open this month in detail">
+                      <td className="px-5 py-2.5 text-surface-800">
+                        {r.fullLabel}
+                        {r.partial && <span className="badge-yellow ml-2">Partial</span>}
+                        {r.source === 'csv' && (
+                          <span className="badge-blue ml-2" title="From an imported Clarity dashboard CSV">
+                            CSV
                           </span>
                         )}
                       </td>
-                    ))}
-                    {chart.meta.series.slice(1).filter((x) => x.unit === chart.meta.series[0].unit).map((s) => {
-                      const v = r[`${s.key}VsA`];
-                      return (
-                        <td key={`${s.key}-vs`} className="px-5 py-2.5 text-right tabular-nums text-xs text-surface-500">
-                          {v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`}
+                      <td className="px-5 py-2.5 text-right tabular-nums font-medium">{formatValue(r.value, unit)}</td>
+                      <td className="px-5 py-2.5 text-right text-xs">
+                        <ChangeBadge value={r.change} lowerIsBetter={chart.meta.lowerIsBetter} />
+                      </td>
+                      <td className="px-5 py-2.5 text-right tabular-nums text-surface-500 text-xs">
+                        {r.daysWithData} / {r.expectedDays}
+                      </td>
+                    </tr>
+                  ) : (
+                    <tr key={r.month} className="hover:bg-brand-50/40 cursor-pointer" onClick={() => setDetailMonth(r.month)} title="Open this month in detail">
+                      <td className="px-5 py-2.5 text-surface-800">{r.fullLabel}</td>
+                      {chart.meta.series.map((s) => (
+                        <td key={s.key} className="px-5 py-2.5 text-right tabular-nums">
+                          {formatValue(r[s.key], s.unit)}
+                          {r[`${s.key}Csv`] && <span className="badge-blue ml-1.5">CSV</span>}
+                          {r[`${s.key}Partial`] && (
+                            <span className="block text-2xs text-amber-600">
+                              {r[`${s.key}Days`] >= r.expectedDays ? 'month so far' : `${r[`${s.key}Days`]} of ${r.expectedDays} days`}
+                            </span>
+                          )}
                         </td>
-                      );
-                    })}
-                  </tr>
-                )
-              )}
-            </tbody>
-          </table>
+                      ))}
+                      {chart.meta.series.slice(1).filter((x) => x.unit === chart.meta.series[0].unit).map((s) => {
+                        const v = r[`${s.key}VsA`];
+                        return (
+                          <td key={`${s.key}-vs`} className="px-5 py-2.5 text-right tabular-nums text-xs text-surface-500">
+                            {v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  )
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
       </div>

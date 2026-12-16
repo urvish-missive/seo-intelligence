@@ -310,104 +310,106 @@ export default function MembersPage() {
         {isLoading ? (
           <div className="p-12 text-center text-sm text-surface-400">Loading members…</div>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Member</th>
-                <th>Email</th>
-                <th>Type</th>
-                <th>Access</th>
-                <th>Status</th>
-                <th>Joined</th>
-                <th className="text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((m) => {
-                const isSelf = m.userId === currentUser?.id;
-                return (
-                  <tr key={m.id}>
-                    <td>
-                      <div className="font-semibold text-surface-900 flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-full bg-brand-600 text-white flex items-center justify-center text-xs font-bold">
-                          {m.name.charAt(0)}
+          <div className="table-container">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Email</th>
+                  <th>Type</th>
+                  <th>Access</th>
+                  <th>Status</th>
+                  <th>Joined</th>
+                  <th className="text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {members.map((m) => {
+                  const isSelf = m.userId === currentUser?.id;
+                  return (
+                    <tr key={m.id}>
+                      <td>
+                        <div className="font-semibold text-surface-900 flex items-center gap-2">
+                          <div className="w-7 h-7 rounded-full bg-brand-600 text-white flex items-center justify-center text-xs font-bold">
+                            {m.name.charAt(0)}
+                          </div>
+                          <div>
+                            <span>{m.name}</span>
+                            {m.isOwner && (
+                              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-2xs font-bold">
+                                Owner
+                              </span>
+                            )}
+                          </div>
                         </div>
-                        <div>
-                          <span>{m.name}</span>
-                          {m.isOwner && (
-                            <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-2xs font-bold">
-                              Owner
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="text-surface-600 text-xs">{m.email}</td>
-                    <td>
-                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold ${m.role.slug === 'super_admin' ? 'bg-brand-50 text-brand-700' : 'bg-surface-100 text-surface-600'}`}>
-                          {m.role.slug === 'super_admin' ? <Shield className="w-3 h-3" /> : null}
-                          {m.role.slug === 'super_admin' ? 'Super Admin' : 'Member'}
-                        </span>
-                    </td>
-                    <td className="text-xs text-surface-600 whitespace-nowrap">
-                      {m.isOwner ? (
-                        <span className="text-surface-400">Full access</span>
-                      ) : (
-                        <>
-                          <div>{m.seesAllClients ? 'All clients' : `${m.assignedClients} client${m.assignedClients === 1 ? '' : 's'}`}</div>
-                          <div className="text-2xs text-surface-400">{Array.isArray(m.allowedPages) ? `${m.allowedPages.length} pages` : 'All pages'}</div>
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      {m.awaitingFirstLogin ? (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-2xs font-semibold" title="Has not signed in and set their own password yet">
-                          <Clock className="w-3 h-3" /> Awaiting first sign-in
-                        </span>
-                      ) : (
-                        <StatusBadge status={m.membershipStatus} />
-                      )}
-                    </td>
-                    <td className="text-xs text-surface-400">
-                      {m.joinedAt ? new Date(m.joinedAt).toLocaleDateString() : 'Pending'}
-                    </td>
-                    <td className="text-right whitespace-nowrap">
-                      {canManageAccess && !m.isOwner && !isSelf && (
-                        <button
-                          onClick={() => setAccessMember(m)}
-                          title="Choose clients and pages for this member"
-                          className="btn-ghost btn-sm text-surface-600"
-                        >
-                          <SlidersHorizontal className="w-3.5 h-3.5" />
-                          <span>Access</span>
-                        </button>
-                      )}
-                      {permissions.includes('members.invite') && !m.isOwner && !isSelf && (
-                        <button
-                          onClick={() => handleSendCredentials(m)}
-                          disabled={sendingCredentialsFor === m.id}
-                          title={m.awaitingFirstLogin ? 'Email sign-in details (new temporary password)' : 'Reset password and email new sign-in details'}
-                          className={`btn-ghost btn-sm ${m.awaitingFirstLogin ? 'text-brand-600' : 'text-surface-500'}`}
-                        >
-                          {m.awaitingFirstLogin ? <Send className="w-3.5 h-3.5" /> : <KeyRound className="w-3.5 h-3.5" />}
-                          <span>{sendingCredentialsFor === m.id ? 'Sending…' : m.awaitingFirstLogin ? 'Send credentials' : 'Reset & send'}</span>
-                        </button>
-                      )}
-                      {permissions.includes('members.remove') && !m.isOwner && !isSelf && (
-                        <button
-                          onClick={() => handleRemove(m.id, m.name)}
-                          title="Remove Member"
-                          className="p-1.5 text-surface-400 hover:text-danger-600 rounded transition-colors"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      <td className="text-surface-600 text-xs">{m.email}</td>
+                      <td>
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-2xs font-semibold ${m.role.slug === 'super_admin' ? 'bg-brand-50 text-brand-700' : 'bg-surface-100 text-surface-600'}`}>
+                            {m.role.slug === 'super_admin' ? <Shield className="w-3 h-3" /> : null}
+                            {m.role.slug === 'super_admin' ? 'Super Admin' : 'Member'}
+                          </span>
+                      </td>
+                      <td className="text-xs text-surface-600 whitespace-nowrap">
+                        {m.isOwner ? (
+                          <span className="text-surface-400">Full access</span>
+                        ) : (
+                          <>
+                            <div>{m.seesAllClients ? 'All clients' : `${m.assignedClients} client${m.assignedClients === 1 ? '' : 's'}`}</div>
+                            <div className="text-2xs text-surface-400">{Array.isArray(m.allowedPages) ? `${m.allowedPages.length} pages` : 'All pages'}</div>
+                          </>
+                        )}
+                      </td>
+                      <td>
+                        {m.awaitingFirstLogin ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-2xs font-semibold" title="Has not signed in and set their own password yet">
+                            <Clock className="w-3 h-3" /> Awaiting first sign-in
+                          </span>
+                        ) : (
+                          <StatusBadge status={m.membershipStatus} />
+                        )}
+                      </td>
+                      <td className="text-xs text-surface-400">
+                        {m.joinedAt ? new Date(m.joinedAt).toLocaleDateString() : 'Pending'}
+                      </td>
+                      <td className="text-right whitespace-nowrap">
+                        {canManageAccess && !m.isOwner && !isSelf && (
+                          <button
+                            onClick={() => setAccessMember(m)}
+                            title="Choose clients and pages for this member"
+                            className="btn-ghost btn-sm text-surface-600"
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5" />
+                            <span>Access</span>
+                          </button>
+                        )}
+                        {permissions.includes('members.invite') && !m.isOwner && !isSelf && (
+                          <button
+                            onClick={() => handleSendCredentials(m)}
+                            disabled={sendingCredentialsFor === m.id}
+                            title={m.awaitingFirstLogin ? 'Email sign-in details (new temporary password)' : 'Reset password and email new sign-in details'}
+                            className={`btn-ghost btn-sm ${m.awaitingFirstLogin ? 'text-brand-600' : 'text-surface-500'}`}
+                          >
+                            {m.awaitingFirstLogin ? <Send className="w-3.5 h-3.5" /> : <KeyRound className="w-3.5 h-3.5" />}
+                            <span>{sendingCredentialsFor === m.id ? 'Sending…' : m.awaitingFirstLogin ? 'Send credentials' : 'Reset & send'}</span>
+                          </button>
+                        )}
+                        {permissions.includes('members.remove') && !m.isOwner && !isSelf && (
+                          <button
+                            onClick={() => handleRemove(m.id, m.name)}
+                            title="Remove Member"
+                            className="p-1.5 text-surface-400 hover:text-danger-600 rounded transition-colors"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
 
@@ -419,53 +421,55 @@ export default function MembersPage() {
               Pending Invitations ({invitations.length})
             </h2>
           </div>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Invited Email</th>
-                <th>Type</th>
-                <th>Invited By</th>
-                <th>Expires</th>
-                <th className="text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invitations.map((inv) => (
-                <tr key={inv.id}>
-                  <td className="font-medium text-surface-900">{inv.email}</td>
-                  <td>
-                    <span className="text-xs text-surface-700 font-medium">{inv.role.slug === 'super_admin' ? 'Super Admin' : 'Member'}</span>
-                  </td>
-                  <td className="text-xs text-surface-500">{inv.invitedBy?.name || 'Admin'}</td>
-                  <td className="text-xs text-surface-400">
-                    {new Date(inv.expiresAt).toLocaleDateString()}
-                  </td>
-                  <td className="text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        onClick={() => handleResend(inv)}
-                        disabled={isResending}
-                        title="Resend invitation email"
-                        className="btn-ghost btn-sm text-brand-600"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>Resend</span>
-                      </button>
-                      <button
-                        onClick={() =>
-                          revokeInvitation({ workspaceId: workspace.id, invitationId: inv.id })
-                        }
-                        title="Revoke invitation"
-                        className="p-1 text-surface-400 hover:text-danger-600"
-                      >
-                        <XCircle className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </td>
+          <div className="table-container">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Invited Email</th>
+                  <th>Type</th>
+                  <th>Invited By</th>
+                  <th>Expires</th>
+                  <th className="text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {invitations.map((inv) => (
+                  <tr key={inv.id}>
+                    <td className="font-medium text-surface-900">{inv.email}</td>
+                    <td>
+                      <span className="text-xs text-surface-700 font-medium">{inv.role.slug === 'super_admin' ? 'Super Admin' : 'Member'}</span>
+                    </td>
+                    <td className="text-xs text-surface-500">{inv.invitedBy?.name || 'Admin'}</td>
+                    <td className="text-xs text-surface-400">
+                      {new Date(inv.expiresAt).toLocaleDateString()}
+                    </td>
+                    <td className="text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => handleResend(inv)}
+                          disabled={isResending}
+                          title="Resend invitation email"
+                          className="btn-ghost btn-sm text-brand-600"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Resend</span>
+                        </button>
+                        <button
+                          onClick={() =>
+                            revokeInvitation({ workspaceId: workspace.id, invitationId: inv.id })
+                          }
+                          title="Revoke invitation"
+                          className="p-1 text-surface-400 hover:text-danger-600"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

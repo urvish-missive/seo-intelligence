@@ -185,57 +185,59 @@ export default function CreateAccountsModal({ isOpen, onClose, workspaceId, emai
           )}
 
           {created.length > 0 && (
-            <table className="table" data-nosort>
-              <thead>
-                <tr>
-                  <th>Person</th>
-                  <th>Temporary password</th>
-                  <th>Email</th>
-                  <th className="text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {created.map((r) => (
-                  <tr key={r.memberId}>
-                    <td>
-                      <div className="font-medium text-surface-900">{r.name}</div>
-                      <div className="text-2xs text-surface-500">{r.email}</div>
-                    </td>
-                    <td>
-                      <div className="flex items-center gap-1">
-                        <code className="font-mono text-xs bg-surface-100 px-2 py-1 rounded">
-                          {revealed[r.memberId] ? r.temporaryPassword : '••••-••••-••••'}
-                        </code>
+            <div className="table-container">
+              <table className="table" data-nosort>
+                <thead>
+                  <tr>
+                    <th>Person</th>
+                    <th>Temporary password</th>
+                    <th>Email</th>
+                    <th className="text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {created.map((r) => (
+                    <tr key={r.memberId}>
+                      <td>
+                        <div className="font-medium text-surface-900">{r.name}</div>
+                        <div className="text-2xs text-surface-500">{r.email}</div>
+                      </td>
+                      <td>
+                        <div className="flex items-center gap-1">
+                          <code className="font-mono text-xs bg-surface-100 px-2 py-1 rounded">
+                            {revealed[r.memberId] ? r.temporaryPassword : '••••-••••-••••'}
+                          </code>
+                          <button
+                            type="button"
+                            className="btn-ghost btn-sm"
+                            onClick={() => setRevealed((v) => ({ ...v, [r.memberId]: !v[r.memberId] }))}
+                            title={revealed[r.memberId] ? 'Hide' : 'Show'}
+                          >
+                            {revealed[r.memberId] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                          <CopyButton text={`Email: ${r.email}\nTemporary password: ${r.temporaryPassword}`} label="Copy" />
+                        </div>
+                      </td>
+                      <td>
+                        <DeliveryBadge delivery={r.emailDelivery} />
+                      </td>
+                      <td className="text-right">
                         <button
                           type="button"
-                          className="btn-ghost btn-sm"
-                          onClick={() => setRevealed((v) => ({ ...v, [r.memberId]: !v[r.memberId] }))}
-                          title={revealed[r.memberId] ? 'Hide' : 'Show'}
+                          className="btn-secondary btn-sm"
+                          disabled={sendingFor === r.memberId || !emailConfigured}
+                          title={emailConfigured ? 'Email a new temporary password and the sign-in link' : 'Configure SMTP email first'}
+                          onClick={() => resend(r)}
                         >
-                          {revealed[r.memberId] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{sendingFor === r.memberId ? 'Sending…' : r.emailDelivery?.sent ? 'Send again' : 'Send credentials'}</span>
                         </button>
-                        <CopyButton text={`Email: ${r.email}\nTemporary password: ${r.temporaryPassword}`} label="Copy" />
-                      </div>
-                    </td>
-                    <td>
-                      <DeliveryBadge delivery={r.emailDelivery} />
-                    </td>
-                    <td className="text-right">
-                      <button
-                        type="button"
-                        className="btn-secondary btn-sm"
-                        disabled={sendingFor === r.memberId || !emailConfigured}
-                        title={emailConfigured ? 'Email a new temporary password and the sign-in link' : 'Configure SMTP email first'}
-                        onClick={() => resend(r)}
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>{sendingFor === r.memberId ? 'Sending…' : r.emailDelivery?.sent ? 'Send again' : 'Send credentials'}</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
 
           <p className="text-2xs text-surface-500">

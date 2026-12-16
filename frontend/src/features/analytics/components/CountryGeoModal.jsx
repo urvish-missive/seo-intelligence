@@ -191,7 +191,7 @@ export default function CountryGeoModal({ country, onClose, args, source, websit
                 {num(d.totals.sessions)} {channel === 'organic' ? 'organic search ' : ''}sessions from {d.country.name} · {num(d.regions.length)} states/regions · {num(d.cities.length)} cities
                 {d.skipped?.length ? ` · ${d.skipped.length} website${d.skipped.length === 1 ? '' : 's'} without GA4 not included` : ''}
               </p>
-              <div className="max-h-[420px] overflow-y-auto border border-surface-200 rounded-xl">
+              <div className="max-h-[420px] overflow-auto border border-surface-200 rounded-xl">
                 <table className="w-full text-sm">
                   <thead className="bg-surface-50 text-2xs text-surface-500 uppercase tracking-wider sticky top-0">
                     <tr>
