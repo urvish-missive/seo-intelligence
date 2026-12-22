@@ -10,7 +10,7 @@ This guide outlines how to configure, verify, and maintain the local AI assistan
 
 The AI assistant runs **100% locally** using Ollama and the Qwen family of reasoning models.
 
-- **Zero Cloud AI Leakage:** No client data, credentials, analytics metrics, or SEO findings are ever transmitted to OpenAI, Anthropic, Google Gemini, or any external third-party cloud.
+- **Zero Cloud AI Leakage (except email summaries, if you turn on Gemini):** Unless a Gemini key is set (see "Gemini for email summaries" below), no client data, credentials, analytics metrics, or SEO findings are ever transmitted to OpenAI, Anthropic, Google Gemini, or any external third-party cloud.
 - **Strict Read-Only Advisory:** The assistant functions as an analytical diagnostic partner. It cannot mutate site settings, DNS records, or database configurations.
 - **Credential Stripping:** All prompts pass through `aiGuardrailService` to ensure API keys, database hashes, and tokens are scrubbed before inference.
 
@@ -159,6 +159,19 @@ of `OLLAMA_BASE_URL` (the key/token above is still sent).
   It tries twice, 20 s apart, before using the standard summary. Preview and Send now
   try once for up to 90 s, so the page doesn't time out.
 - `OLLAMA_MODEL`: model name (default `qwen2.5:7b`).
+
+### Gemini for email summaries (optional)
+Set these on the server and restart the backend:
+```
+GEMINI_API_KEY=<your key>
+GEMINI_API_KEY_2=<optional backup key>
+GEMINI_MODEL=gemini-3.5-flash-lite
+```
+- Used only for the summary in client emails. Everything else stays on Ollama.
+- Order: Gemini key 1, Gemini key 2, Ollama, then the standard summary.
+- The client's name, website names, report numbers, top country and top page are sent to Google.
+  Use a paid-tier key for client data: Google may use free-tier content to improve its products.
+- Google's limits are per project, so a backup key only helps with limits if it is from another project.
 
 ### Check it works
 After restarting the backend, open **Preview** in a client's email settings (or use

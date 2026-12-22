@@ -194,7 +194,7 @@ The AI subsystem operates under a strict **Zero Cloud Egress** architecture:
 [ Qwen 2.5 7B Instruct Model ] ──> Stream response chunks to Client via SSE
 ```
 
-- **No Remote AI Providers:** No OpenAI, Anthropic, or Gemini APIs.
+- **No Remote AI Providers by default:** Only the summary in client emails can use Gemini, and only when `GEMINI_API_KEY` is set. No OpenAI or Anthropic APIs.
 - **Graceful Fallback:** If Ollama is offline or unconfigured, the application continues to operate seamlessly, falling back to deterministic summaries.
 
 ---

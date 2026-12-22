@@ -7,6 +7,7 @@ import prisma from '../../config/database.js';
 import logger from '../../utils/logger.js';
 import { emailService, escapeHtml } from '../email/email.service.js';
 import { NotFoundError, AppError } from '../../middleware/errorHandler.js';
+import { geminiService } from '../ai/services/gemini.service.js';
 import { ollamaService } from '../ai/services/ollama.service.js';
 import { aiChatService } from '../ai/services/ai-chat.service.js';
 
@@ -316,7 +317,7 @@ async function dailySeries(websiteId, from, to) {
   return out;
 }
 
-// ── AI summary (Ollama, as used elsewhere in the app), checked against the facts ──
+// ── AI summary (Gemini, or Ollama as backup), checked against the facts ──
 function buildFacts(clientName, periodLabel, sites) {
   const facts = [];
   const add = (text) => facts.push({ id: `F${facts.length + 1}`, text });
@@ -379,48 +380,87 @@ function ruleSummary(sites, periodLabel) {
   return { headline, wins: wins.slice(0, 5), watch: watch.slice(0, 5), actions: [], source: 'rules' };
 }
 
-async function aiSummary(workspaceId, clientName, periodLabel, sites, { patient = false } = {}) {
+const SUMMARY_SCHEMA = {
+  type: 'object',
+  properties: {
+    headline: { type: 'string' },
+    wins: { type: 'array', items: { type: 'string' } },
+    watch: { type: 'array', items: { type: 'string' } },
+    actions: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['headline', 'wins', 'watch', 'actions'],
+};
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Run fn; for scheduled emails (patient), try once more after 20 s if it fails. */
+async function withRetry(fn, patient, label) {
+  try {
+    return await fn();
+  } catch (first) {
+    if (!patient) throw first;
+    logger.info(`[Notifications] ${label} summary: first try failed (${first.message}); trying again in 20 s`);
+    await pause(20000);
+    return fn();
+  }
+}
+
+/** Keep only sentences backed by the facts; null if too little is left to use. */
+function checkedSummary(json, facts) {
+  const list = (items) => keepTrue(items, facts).slice(0, 4);
+  const out = { headline: keepTrue([json?.headline], facts)[0], wins: list(json?.wins), watch: list(json?.watch), actions: list(json?.actions), source: 'ai' };
+  return out.headline && (out.wins.length || out.watch.length) ? out : null;
+}
+
+/** Gemini when a key is set, then Ollama. Null means: use the standard summary. */
+export async function aiSummary(workspaceId, clientName, periodLabel, sites, { patient = false } = {}) {
   const facts = buildFacts(clientName, periodLabel, sites);
   if (!facts.length) return null;
-  try {
+  const system = [
+    `You write the summary at the top of a ${periodLabel.toLowerCase()} SEO email for the client "${clientName}".`,
+    'Write in plain, friendly business English for a marketing manager.',
+    'Use ONLY the numbered facts. Copy numbers exactly. Do not calculate or invent numbers.',
+    'Return JSON only: {"headline": "one sentence", "wins": ["..."], "watch": ["..."], "actions": ["..."]}',
+    'wins = good news (2-4), watch = drops or risks (0-4), actions = practical next steps that follow from the facts (2-4). One short sentence each.',
+  ].join('\n');
+  const input = `FACTS:\n${facts.map((f) => `${f.id}: ${f.text}`).join('\n')}`;
+  const started = Date.now();
+
+  const askGemini = async () => {
+    const res = await withRetry(
+      () => geminiService.generateJson({ system, input, schema: SUMMARY_SCHEMA, timeout: patient ? 60000 : 20000 }),
+      patient,
+      'Gemini'
+    );
+    logger.info(`[Notifications] Gemini summary for ${clientName}: ${res.model}, ${res.inputTokens} tokens in, ${res.outputTokens} out`);
+    return res.json;
+  };
+
+  const askOllama = async () => {
     const opts = await aiChatService.resolveModelOptions(workspaceId);
-    const system = [
-      `You write the summary at the top of a ${periodLabel.toLowerCase()} SEO email for the client "${clientName}".`,
-      'Write in plain, friendly business English for a marketing manager.',
-      'Use ONLY the numbered facts. Copy numbers exactly. Do not calculate or invent numbers.',
-      'Return JSON only: {"headline": "one sentence", "wins": ["..."], "watch": ["..."], "actions": ["..."]}',
-      'wins = good news (2-4), watch = drops or risks (0-4), actions = practical next steps that follow from the facts (2-4). One short sentence each.',
-    ].join('\n');
     // The AI may run on another, slower machine. Scheduled emails wait longer
     // (OLLAMA_EMAIL_TIMEOUT_MS, default 3 minutes) and try twice; a Preview or
-    // Send now click tries once for up to 90 s so the page doesn't time out.
-    const limit = patient ? Number(process.env.OLLAMA_EMAIL_TIMEOUT_MS) || 180000 : 90000;
-    const ask = () =>
-      ollamaService.chat(
-        [
-          { role: 'system', content: system },
-          { role: 'user', content: `FACTS:\n${facts.map((f) => `${f.id}: ${f.text}`).join('\n')}` },
-        ],
-        { ...opts, format: 'json', temperature: 0.2, timeout: limit }
-      );
-    let res;
+    // Send now click tries once, within 90 s in total so the page doesn't time out.
+    const limit = patient ? Number(process.env.OLLAMA_EMAIL_TIMEOUT_MS) || 180000 : Math.max(90000 - (Date.now() - started), 1000);
+    const messages = [
+      { role: 'system', content: system },
+      { role: 'user', content: input },
+    ];
+    const res = await withRetry(() => ollamaService.chat(messages, { ...opts, format: 'json', temperature: 0.2, timeout: limit }), patient, 'Ollama');
+    return JSON.parse(res.content || '{}');
+  };
+
+  const providers = [...(geminiService.isConfigured() ? [['Gemini', askGemini]] : []), ['Ollama', askOllama]];
+  for (const [name, ask] of providers) {
     try {
-      res = await ask();
-    } catch (first) {
-      if (!patient) throw first;
-      logger.info(`[Notifications] AI summary: first try failed (${first.message}); trying again in 20 s`);
-      await new Promise((r) => setTimeout(r, 20000));
-      res = await ask();
+      const out = checkedSummary(await ask(), facts);
+      if (out) return out;
+      logger.warn(`[Notifications] ${name} summary for ${clientName} did not pass the fact check`);
+    } catch (err) {
+      logger.warn(`[Notifications] ${name} summary unavailable for ${clientName}: ${err.message}`);
     }
-    const json = JSON.parse(res.content || '{}');
-    const headline = keepTrue([json.headline], facts)[0];
-    const out = { headline, wins: keepTrue(json.wins, facts).slice(0, 4), watch: keepTrue(json.watch, facts).slice(0, 4), actions: keepTrue(json.actions, facts).slice(0, 4), source: 'ai' };
-    if (!out.headline || (!out.wins.length && !out.watch.length)) return null;
-    return out;
-  } catch (err) {
-    logger.warn(`[Notifications] AI summary unavailable for ${clientName}, using the standard summary: ${err.message}`);
-    return null;
   }
+  return null;
 }
 
 function summaryCard(sum) {
