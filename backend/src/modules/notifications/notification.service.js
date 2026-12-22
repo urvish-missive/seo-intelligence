@@ -8,11 +8,12 @@ import prisma from '../../config/database.js';
 import logger from '../../utils/logger.js';
 import { emailService, escapeHtml } from '../email/email.service.js';
 import { NotFoundError, AppError } from '../../middleware/errorHandler.js';
-import { aiSummary, ruleSummary, changeOf, n, pct, pos, secs, shortPage } from './emailSummary.js';
+import { aiSummary, ruleSummary, changeOf, n, pct, pos, secs, shortPage, sourceName } from './emailSummary.js';
 import { problemPages, trackingData } from './emailTracking.js';
 import { ALERT_TYPES, currentAlertTypes, detectCriticalAlerts } from './criticalAlerts.js';
+import { addAdvice } from './alertAdvice.js';
 
-export { ALERT_TYPES };
+export { ALERT_TYPES, sourceName };
 const REPEAT_DAYS = 7; // the same kind of alert for a website is not sent again within a week
 const SEND_HOUR = 9; // reports go out from 09:00 in the client's time zone
 
@@ -147,16 +148,6 @@ async function comparable(websiteId, cur, prev) {
   return { ga: covers(ga), gsc: covers(gsc), gaFrom: ga._min.date, gaTo: ga._max.date, gscFrom: gsc._min.date, gscTo: gsc._max.date };
 }
 
-/** "google" + "cpc" → "Google paid ads", in words a client understands. */
-export function sourceName(source, medium) {
-  const from = source === 'google' ? 'Google' : source === 'bing' ? 'Bing' : source;
-  if (source === '(direct)') return 'direct visits';
-  if (/^(cpc|ppc|paid.*)$/i.test(medium)) return `${from} paid ads`;
-  if (medium === 'organic') return `${from} organic search`;
-  if (medium === 'referral') return `links on ${from}`;
-  return source === '(not set)' || medium === '(not set)' ? 'unknown sources' : `${from} (${medium})`;
-}
-
 /** Biggest rises and falls between two periods: Map name → value for each. */
 export function biggestMoves(cur, prev, minChange, take = 2) {
   const all = [...new Set([...cur.keys(), ...prev.keys()])]
@@ -233,8 +224,6 @@ async function summaryDetail(websiteId, cur, prev, now, before) {
 // ── Email building ──────────────────────────────────────────────────────────
 // Email clients don't run scripts and many strip SVG, so charts are drawn with
 // table cells (works in Gmail, Outlook and Apple Mail). Layout is full width.
-const td = 'padding:8px 12px;border-bottom:1px solid #f1f5f9;font-size:13px;';
-const th = 'padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;text-align:left;';
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const BLUE = '#2563eb';
 const GREEN = '#059669';
@@ -561,6 +550,22 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
 // ── Alerts ──────────────────────────────────────────────────────────────────
 const TYPE_LABEL = { traffic: 'Traffic', country: 'Country', pages: 'Important page' };
 
+/** One alert: what happened, what it means and how to fix it. */
+function alertCard(a) {
+  const label = (text) => `<div style="font-size:12px;font-weight:700;color:${BLUE};text-transform:uppercase;letter-spacing:.06em;margin:14px 0 4px;">${text}</div>`;
+  const steps = a.steps
+    .map((x, i) => `<tr><td valign="top" style="width:22px;padding:3px 0;font-size:14px;font-weight:700;color:#0f172a;">${i + 1}.</td><td style="padding:3px 0;font-size:14px;line-height:1.5;color:#334155;">${escapeHtml(x)}</td></tr>`)
+    .join('');
+  return card(
+    `<div style="font-size:12px;color:#64748b;"><strong style="color:#0f172a;">${escapeHtml(a.websiteName)}</strong> · ${TYPE_LABEL[a.type]}</div>
+     <div style="font-size:16px;font-weight:700;line-height:1.45;color:#0f172a;margin-top:4px;word-break:break-word;">${escapeHtml(a.text)}</div>
+     ${label(a.writtenBy ? '✦ What it means' : 'What it means')}<div style="font-size:14px;line-height:1.5;color:#334155;">${escapeHtml(a.meaning)}</div>
+     ${label(a.writtenBy ? '✦ How to fix it' : 'How to fix it')}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;">${steps}</table>
+     ${a.writtenBy ? '<div style="font-size:11px;color:#94a3b8;margin-top:10px;">✦ Suggested by AI from the data in this alert. Check before changing the website.</div>' : ''}`,
+    'border-left:4px solid #dc2626;'
+  );
+}
+
 /** Alerts not sent before. Traffic alerts of one kind also wait REPEAT_DAYS, as one event shows up in several sources on different days. */
 async function onlyNew(alerts) {
   const isKnown = await Promise.all(
@@ -593,21 +598,20 @@ export async function runClientAlerts(setting, client, { dryRun = false } = {}) 
   const { fresh, known } = await onlyNew(alerts);
   if (!dryRun) for (const a of known) await a.save?.();
   alerts = fresh.sort((a, b) => a.level - b.level);
-  if (!alerts.length || dryRun) return { alerts: alerts.map(({ key, type, text, websiteName }) => ({ key, type, text, websiteName })), sent: false };
-
   const recipients = parseList(setting.recipients);
-  if (!recipients.length) return { alerts, sent: false };
+  if (!alerts.length || (!dryRun && !recipients.length)) return { alerts: [], sent: false };
 
-  const body = `<p style="margin:0 0 12px;font-size:14px;">${alerts.length === 1 ? 'Something needs' : `${alerts.length} things need`} your attention on <strong>${escapeHtml(client.name)}</strong>:</p>
-  <table style="border-collapse:collapse;width:100%;"><tr><th style="${th}">Website</th><th style="${th}">Type</th><th style="${th}">What happened</th></tr>${alerts
-    .map((a) => `<tr><td style="${td}">${escapeHtml(a.websiteName)}</td><td style="${td}white-space:nowrap;">${TYPE_LABEL[a.type]}</td><td style="${td}">${escapeHtml(a.text)}</td></tr>`)
-    .join('')}</table>`;
+  alerts = await addAdvice(client.workspaceId, alerts, { patient: !dryRun });
+  if (dryRun) return { alerts: alerts.map(({ key, type, text, websiteName, meaning, steps, writtenBy }) => ({ key, type, text, websiteName, meaning, steps, writtenBy })), sent: false };
+
+  const intro = `<p style="margin:0 0 14px;font-size:14px;color:#475569;">${alerts.length === 1 ? 'Something needs' : `${alerts.length} things need`} your attention on <strong>${escapeHtml(client.name)}</strong>:</p>`;
+  const cards = alerts.map(alertCard).join(gap(14));
   const res = await emailService.sendHtmlEmail({
     workspaceId: client.workspaceId,
     to: recipients.join(', '),
     subject: `Critical alert — ${client.name}: ${alerts[0].text.split(/[.:](?:\s|$)/)[0]}${alerts.length > 1 ? ` (+${alerts.length - 1} more)` : ''}`,
-    html: shell(`Alerts — ${client.name}`, `${alerts.length} new`, card(body)),
-    text: alerts.map((a) => `${a.websiteName} — ${TYPE_LABEL[a.type]}: ${a.text}`).join('\n'),
+    html: shell(`Alerts — ${client.name}`, `${alerts.length} new`, intro + cards),
+    text: alerts.map((a) => [`${a.websiteName} — ${TYPE_LABEL[a.type]}: ${a.text}`, `What it means: ${a.meaning}`, 'How to fix it:', ...a.steps.map((x, i) => `${i + 1}. ${x}`)].join('\n')).join('\n\n'),
   });
   if (res.sent) {
     await prisma.alertLog.createMany({

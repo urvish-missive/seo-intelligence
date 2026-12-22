@@ -167,7 +167,9 @@ GEMINI_API_KEY=<your key>
 GEMINI_API_KEY_2=<optional backup key>
 GEMINI_MODEL=gemini-3.5-flash-lite
 ```
-- Used only for the summary in client emails. Everything else stays on Ollama.
+- Used only for client emails: the report summary, and the explanation and fix steps in alerts.
+  Everything else stays on Ollama. For alerts, the alert text and its evidence (page addresses, script
+  error messages, traffic sources) are sent to Google.
 - Order: Gemini key 1, Gemini key 2, Ollama, then the standard summary.
 - The client's name, website names, report numbers, top country, and the main pages, search terms and
   traffic sources behind the changes are sent to Google. So are totals from Missive tracking (visitors,

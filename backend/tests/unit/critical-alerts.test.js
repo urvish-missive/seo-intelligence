@@ -1,7 +1,9 @@
 import { jest } from '@jest/globals';
 import prisma from '../../src/config/database.js';
 import { emailService } from '../../src/modules/email/email.service.js';
-import { countrySurge, currentAlertTypes, errorAlerts, importantPages, suddenChange, trafficAlerts } from '../../src/modules/notifications/criticalAlerts.js';
+import { geminiService } from '../../src/modules/ai/services/gemini.service.js';
+import { addAdvice, adviceProblem } from '../../src/modules/notifications/alertAdvice.js';
+import { countrySurge, currentAlertTypes, errorAlerts, importantPages, similarPages, suddenChange, trafficAlerts } from '../../src/modules/notifications/criticalAlerts.js';
 import { checkPages, isPrivateAddress, judge, openPage, pageKey, readPage, sameText } from '../../src/modules/notifications/pageWatch.js';
 import { runClientAlerts } from '../../src/modules/notifications/notification.service.js';
 
@@ -73,10 +75,20 @@ describe('Important pages', () => {
     expect(pageKey('(not set)', 'site.com')).toBeNull();
   });
 
-  it('reports a flood of script errors', () => {
-    const own = [...flat(10).map((_, i) => ({ date: day(i), path: '/buy/', views: 50, errors: 1 })), { date: day(10), path: '/buy/', views: 50, errors: 30 }];
-    expect(errorAlerts('w1', [], own, day(11))[0].text).toContain('/buy/ may be broken: 30 script errors in 50 views');
-    expect(errorAlerts('w1', [], own.slice(0, -1), day(10))).toEqual([]);
+  it('reports script errors only when many different visitors have them', () => {
+    const own = Array.from({ length: 11 }, (_, i) => ({ date: day(i), path: '/', views: 20, visitors: 15 }));
+    const error = (visitorId) => ({ date: day(10), path: '/', label: 'x is not a function', target: '/js/menu.js:10', visitorId });
+    expect(errorAlerts('w1', [], own, [error('a'), error('b')], day(11))).toEqual([]); // 2 visitors, however many errors
+    const [a] = errorAlerts('w1', [], own, ['a', 'b', 'c', 'd', 'e', 'f'].map(error), day(11));
+    expect(a.text).toContain('6 of 15 visitors had script errors');
+    expect(a.text).toContain('"x is not a function" in /js/menu.js:10');
+  });
+
+  it('suggests only live pages on the same topic', async () => {
+    const p = (path, clicks) => ({ ...pageKey(path, 'site.com'), visits: { 'Google Search': clicks } });
+    const open = async (url) => (url.includes('old') ? { status: 404 } : { status: 200, finalUrl: url });
+    const pages = [p('/softphone-features-guide/', 5), p('/old-softphone-features/', 90), p('/about/', 50)];
+    expect(await similarPages('/softphone-features-business/', pages, open)).toEqual(['/softphone-features-guide/']);
   });
 
   it('keeps old settings working', () => {
@@ -127,7 +139,7 @@ describe('Page check', () => {
     jest.spyOn(prisma, '$executeRaw').mockImplementation(async (_, websiteId, pageId, url, snapshot, state, fails) => rows.set(pageId, { pageId, snapshot, state, fails }));
     return rows;
   };
-  const page = { ...pageKey('/pricing/', 'site.com') };
+  const page = { ...pageKey('/pricing/', 'site.com'), proven: true };
   const run = (now, more = {}) => checkPages({ id: 'w1' }, [page], '2026-12-22', { open: async () => now, retryMs: 0, ...more });
 
   it('reports a deleted page once, and again only if it comes back and disappears', async () => {
@@ -149,6 +161,13 @@ describe('Page check', () => {
     expect(await run({ status: 502 })).toHaveLength(1);
   });
 
+  it('ignores a deleted page that never worked here and that nobody really used', async () => {
+    table();
+    const open = async () => ({ status: 410 });
+    expect(await checkPages({ id: 'w1' }, [{ ...page, proven: false }], '2026-12-22', { open, retryMs: 0 })).toEqual([]);
+    expect(await checkPages({ id: 'w1' }, [page], '2026-12-22', { open, retryMs: 0 })).toHaveLength(1);
+  });
+
   it('remembers nothing when only looking', async () => {
     const rows = table();
     expect(await run({ status: 404 }, { dryRun: true })).toHaveLength(1);
@@ -160,6 +179,35 @@ describe('Page check', () => {
     const open = async () => ({ error: 'ENOTFOUND' });
     await run(null, { open });
     expect(await run(null, { open })).toEqual([]);
+  });
+});
+
+describe('AI advice', () => {
+  const alert = { type: 'pages', kind: 'deleted', websiteName: 'Example', text: 'Important page deleted. /a/ is gone (error 410, page not found).', evidence: ['Similar live page for /a/: /b/'] };
+  const answer = (steps) => ({ json: { alerts: [{ id: 'A1', meaning: 'Visitors see an error, so enquiries may be lost.', steps }] } });
+
+  it('accepts advice that stays with the evidence', () => {
+    expect(adviceProblem('Add a 301 redirect from /a/ to /b/.', alert)).toBeNull();
+    expect(adviceProblem('Add a redirect to /contact/.', alert)).toContain('/contact');
+    expect(adviceProblem('Open https://site.com and test the menu.', { ...alert, text: 'Error in https://site.com/js/menu.js:41' })).toBeNull();
+    expect(adviceProblem('This costs 500000 visits.', alert)).toContain('500000');
+    expect(adviceProblem('This happened because a plugin removed it.', alert)).toContain('certain');
+    expect(adviceProblem('I checked the page and fixed it.', alert)).toContain('not done');
+  });
+
+  it('uses the AI answer, without its bad steps', async () => {
+    jest.spyOn(geminiService, 'isConfigured').mockReturnValue(true);
+    jest.spyOn(geminiService, 'generateJson').mockResolvedValue(answer(['Restore /a/ if this was a mistake.', 'Or redirect it to /b/.', 'Or redirect it to /made-up/.']));
+    const [a] = await addAdvice('ws', [alert]);
+    expect(a).toMatchObject({ writtenBy: 'Gemini', steps: ['Restore /a/ if this was a mistake.', 'Or redirect it to /b/.'] });
+  });
+
+  it('still explains the alert when the AI fails', async () => {
+    jest.spyOn(geminiService, 'isConfigured').mockReturnValue(true);
+    jest.spyOn(geminiService, 'generateJson').mockRejectedValue(new Error('busy'));
+    const [a] = await addAdvice('ws', [alert]);
+    expect(a.writtenBy).toBeNull();
+    expect(a.steps.join(' ')).toContain('/b/');
   });
 });
 

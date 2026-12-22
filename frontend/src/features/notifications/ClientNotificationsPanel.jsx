@@ -229,7 +229,7 @@ export default function ClientNotificationsPanel({ workspaceId, clientId }) {
           <div className="flex-1">
             <h3 className="text-sm font-semibold text-surface-900 flex items-center gap-2"><Siren className="w-4 h-4 text-rose-600" /> Email alerts</h3>
             <p className="text-xs text-surface-500 mt-0.5">
-              Only for critical events, checked every hour. Each one is emailed once. Page problems show up within about an hour or two; traffic changes depend on when Google, Bing and Clarity data arrives (1–3 days).
+              Only for critical events, checked every hour. Each one is emailed once, with what it means and how to fix it. Page problems show up within about an hour or two; traffic changes depend on when Google, Bing and Clarity data arrives (1–3 days).
             </p>
           </div>
           <button type="button" className="btn-secondary btn-sm" disabled={checking} onClick={doCheck}>{checking ? 'Checking…' : 'Check now'}</button>
@@ -258,7 +258,15 @@ export default function ClientNotificationsPanel({ workspaceId, clientId }) {
                 <div className="font-medium mb-1">{alertCheck.alerts.length} critical alert(s) right now (not sent by this check):</div>
                 <ul className="list-disc pl-4 space-y-0.5">
                   {alertCheck.alerts.map((a) => (
-                    <li key={a.key}><strong>{a.websiteName}:</strong> {a.text}</li>
+                    <li key={a.key}>
+                      <strong>{a.websiteName}:</strong> {a.text}
+                      {a.meaning && <p className="mt-1"><strong>What it means{a.writtenBy ? ' (AI)' : ''}:</strong> {a.meaning}</p>}
+                      {a.steps?.length > 0 && (
+                        <ol className="list-decimal pl-4 mt-1 mb-2 space-y-0.5">
+                          {a.steps.map((step) => <li key={step}>{step}</li>)}
+                        </ol>
+                      )}
+                    </li>
                   ))}
                 </ul>
               </>

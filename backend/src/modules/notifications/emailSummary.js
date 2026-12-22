@@ -24,6 +24,15 @@ export const shortPage = (url) => {
     return url;
   }
 };
+/** "google" + "cpc" → "Google paid ads", in words a client understands. */
+export function sourceName(source, medium) {
+  const from = source === 'google' ? 'Google' : source === 'bing' ? 'Bing' : source;
+  if (source === '(direct)') return 'direct visits';
+  if (/^(cpc|ppc|paid.*)$/i.test(medium)) return `${from} paid ads`;
+  if (medium === 'organic') return `${from} organic search`;
+  if (medium === 'referral') return `links on ${from}`;
+  return source === '(not set)' || medium === '(not set)' ? 'unknown sources' : `${from} (${medium})`;
+}
 export const secs = (v) => (v === null || v === undefined ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`);
 export function changeOf(cur, prev) {
   if (cur === null || prev === null || cur === undefined || prev === undefined || prev === 0) return null;

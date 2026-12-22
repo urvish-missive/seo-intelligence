@@ -187,7 +187,7 @@ export function groupProblems(websiteId, problems, checked, today) {
     if (!list.length) continue;
     const alert = (items, text) => {
       const id = items.length === 1 ? items[0].id : sha(items.map((x) => x.id).sort().join()).slice(0, 16);
-      return { type: 'pages', level: kind === 'changed' ? 3 : 1, group: null, key: `page-${kind}:${websiteId}:${id}:${today}`, text, save: () => Promise.all(items.map((x) => x.save?.())) };
+      return { type: 'pages', kind, paths: items.map((x) => x.path), level: kind === 'changed' ? 3 : 1, group: null, key: `page-${kind}:${websiteId}:${id}:${today}`, text, save: () => Promise.all(items.map((x) => x.save?.())) };
     };
     if (kind === 'down' && list.length === checked && checked >= 2) out.push(alert(list, `The website is down: all ${checked} important pages checked do not open. ${list[0].text}.`));
     else if (list.length > 2) out.push(alert(list, `${many(kind, list.length)}. ${list.slice(0, 5).map((x) => x.text).join('. ')}${list.length > 5 ? `. And ${list.length - 5} more` : ''}.`));
@@ -243,13 +243,15 @@ export async function checkPages(website, pages, today, { dryRun = false, open =
       if (!dryRun && good) await store(website.id, p, { snapshot: good, state: 'ok', fails: 0 });
       continue;
     }
+    // Never seen working, and no sign that real people used it: an old address that only bots still open
+    if (!before && !p.proven) continue;
     if (old?.state === found.kind && !good) continue; // already reported, still the same
     const fails = found.kind === 'down' ? (old?.fails || 0) + 1 : 0;
     if (found.kind === 'down' && !dryRun) {
       await store(website.id, p, { snapshot: before, state: old?.state || 'ok', fails });
       if (fails < 2) continue; // could be a short hiccup: look again next hour
     }
-    problems.push({ ...found, id: p.id, save: () => store(website.id, p, { snapshot: good || before, state: good ? 'ok' : found.kind, fails }) });
+    problems.push({ ...found, id: p.id, path: p.path, save: () => store(website.id, p, { snapshot: good || before, state: good ? 'ok' : found.kind, fails }) });
   }
   return groupProblems(website.id, problems, looks.length, today);
 }
