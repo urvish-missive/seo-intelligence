@@ -850,7 +850,7 @@ export default function ChartsPage() {
                 aria-pressed={mode === id}
                 onClick={() => setMode(id)}
                 className={`px-2 text-xs font-medium rounded transition-colors ${
-                  mode === id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'
+                  mode === id ? 'bg-brand-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-800'
                 }`}
               >
                 {label}

@@ -139,7 +139,7 @@ export default function OwnTrackingConnectModal({ workspaceId, website, onClose,
                 key={m.id}
                 type="button"
                 onClick={() => setMethod(m.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md ${method === m.id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md ${method === m.id ? 'bg-brand-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
               >
                 {m.label}
               </button>

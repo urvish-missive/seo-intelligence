@@ -301,7 +301,7 @@ function Donut({ rows, valueKey = 'sessions', onPick, height = 190 }) {
   const total = data.reduce((a, r) => a + r[valueKey], 0);
   if (!total) return <p className="text-xs text-surface-400 py-4">No data for this selection.</p>;
   return (
-    <div className="flex flex-col sm:flex-row items-center gap-4">
+    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-3">
       <div style={{ width: height, height }} className="flex-shrink-0">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
@@ -319,7 +319,7 @@ function Donut({ rows, valueKey = 'sessions', onPick, height = 190 }) {
           </PieChart>
         </ResponsiveContainer>
       </div>
-      <ul className="flex-1 w-full space-y-1">
+      <ul className="flex-1 min-w-[200px] space-y-1">
         {data.map((r, i) => (
           <li key={r.name}>
             <button
@@ -330,7 +330,7 @@ function Donut({ rows, valueKey = 'sessions', onPick, height = 190 }) {
             >
               <span className="flex items-center gap-2 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ background: r.isOther ? OTHER : colorFor(r.name, i) }} />
-                <span className="truncate text-surface-800">{r.name}</span>
+                <span className="truncate text-surface-800" title={r.name}>{r.name}</span>
               </span>
               <span className="tabular-nums text-surface-600 whitespace-nowrap">
                 {num(r[valueKey])} <span className="text-surface-400">· {Math.round((r[valueKey] / total) * 100)}%</span>
@@ -596,7 +596,7 @@ function TrendCard({ r, metric, setMetric, compare, title = 'Trend', chartType, 
                 key={t}
                 type="button"
                 onClick={() => setChartType(t)}
-                className={`px-2 py-1 text-2xs font-medium rounded-md capitalize ${chartType === t ? 'bg-white shadow-sm text-surface-900' : 'text-surface-500'}`}
+                className={`px-2 py-1 text-2xs font-medium rounded-md capitalize ${chartType === t ? 'bg-brand-600 text-white shadow-sm' : 'text-surface-500'}`}
               >
                 {t}
               </button>
@@ -1100,13 +1100,14 @@ export default function OwnTrackingPage() {
       {section !== 'setup' && (
         <div className="card px-4 py-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <div className="inline-flex rounded-lg border border-surface-200 p-0.5 bg-surface-50">
+            <div className="inline-flex max-w-full flex-wrap rounded-lg border border-surface-200 p-0.5 bg-surface-50">
               {PRESETS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
+                  aria-pressed={preset === p.id}
                   onClick={() => set({ range: p.id === '30d' ? null : p.id, ...(p.id === 'custom' ? { from: range.startDate, to: range.endDate } : { from: null, to: null }) })}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md ${preset === p.id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md ${preset === p.id ? 'bg-brand-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
                 >
                   {p.label}
                 </button>

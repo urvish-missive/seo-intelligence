@@ -129,7 +129,7 @@ export default function TopKeywords({ workspaceId }) {
                   setBrand(id);
                   setLimit(20);
                 }}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md ${brand === id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md ${brand === id ? 'bg-brand-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
               >
                 {text}
               </button>

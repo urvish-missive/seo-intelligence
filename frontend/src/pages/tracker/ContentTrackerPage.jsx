@@ -465,7 +465,7 @@ export default function ContentTrackerPage() {
               key={m.id}
               type="button"
               onClick={() => setMetric(m.id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md ${metric === m.id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md ${metric === m.id ? 'bg-brand-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
             >
               {m.label}
             </button>

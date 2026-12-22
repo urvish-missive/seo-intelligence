@@ -203,7 +203,7 @@ export default function QueryPerformance({ args, controls, id = 'insights-querie
               key={id}
               type="button"
               onClick={() => setSource(id)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md ${source === id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md ${source === id ? 'bg-brand-600 text-white shadow-sm' : 'text-surface-500 hover:text-surface-800'}`}
             >
               {label}
             </button>
