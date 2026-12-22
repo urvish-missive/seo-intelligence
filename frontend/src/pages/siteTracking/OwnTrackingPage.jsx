@@ -1164,13 +1164,13 @@ export default function OwnTrackingPage() {
       )}
 
       {/* Sections */}
-      <div className="flex gap-1 overflow-x-auto border-b border-surface-200">
+      <div className="flex gap-1 overflow-x-auto overflow-y-hidden scrollbar-thin border-b border-surface-200">
         {SECTIONS.map((s) => (
           <button
             key={s.id}
             type="button"
             onClick={() => set({ section: s.id === 'overview' ? null : s.id })}
-            className={`flex items-center gap-1.5 px-3 py-2 text-sm whitespace-nowrap border-b-2 -mb-px ${section === s.id ? 'border-brand-600 text-brand-700 font-semibold' : 'border-transparent text-surface-500 hover:text-surface-800'}`}
+            className={`flex items-center gap-1.5 px-3 py-2 text-sm whitespace-nowrap border-b-2 ${section === s.id ? 'border-brand-600 text-brand-700 font-semibold' : 'border-transparent text-surface-500 hover:text-surface-800'}`}
           >
             <s.icon className="w-4 h-4" />
             {s.label}
