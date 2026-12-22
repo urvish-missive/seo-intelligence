@@ -3,6 +3,7 @@
 // (country surges, traffic spikes or drops, ranking / CTR drops, sync failures).
 // One email per client. A scheduler checks every hour what is due.
 
+import { randomUUID } from 'node:crypto';
 import prisma from '../../config/database.js';
 import logger from '../../utils/logger.js';
 import { emailService, escapeHtml } from '../email/email.service.js';
@@ -454,7 +455,7 @@ export async function aiSummary(workspaceId, clientName, periodLabel, sites, { p
   for (const [name, ask] of providers) {
     try {
       const out = checkedSummary(await ask(), facts);
-      if (out) return out;
+      if (out) return { ...out, writtenBy: name };
       logger.warn(`[Notifications] ${name} summary for ${clientName} did not pass the fact check`);
     } catch (err) {
       logger.warn(`[Notifications] ${name} summary unavailable for ${clientName}: ${err.message}`);
@@ -555,6 +556,7 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
     text: lines.join('\n'),
     periodKey: r.key,
     summarySource: sum.source,
+    writtenBy: sum.writtenBy || null, // 'Gemini' or 'Ollama'; null = standard summary
   };
 }
 
@@ -676,6 +678,28 @@ export async function runClientAlerts(setting, client, { dryRun = false } = {}) 
   return { alerts, sent: res.sent, reason: res.reason };
 }
 
+// ── Last generated emails ───────────────────────────────────────────────────
+// Kept in memory for an hour, so the email that was previewed is exactly the one
+// that gets sent. Lost on restart; the user is then asked to generate it again.
+const KEEP_MS = 60 * 60 * 1000;
+const KEEP_MAX = 100;
+const generated = new Map(); // workspace|client|period → { id, at, report }
+const generatedKey = (workspaceId, clientId, period) => [workspaceId, clientId, period].join('|');
+
+function lastGenerated(key) {
+  const hit = generated.get(key);
+  return hit && Date.now() - hit.at < KEEP_MS ? hit : null;
+}
+
+function keepGenerated(key, report) {
+  for (const [k, v] of generated) if (Date.now() - v.at >= KEEP_MS) generated.delete(k);
+  generated.delete(key);
+  if (generated.size >= KEEP_MAX) generated.delete(generated.keys().next().value);
+  const entry = { id: randomUUID(), at: Date.now(), report };
+  generated.set(key, entry);
+  return entry;
+}
+
 // ── Service used by the API ─────────────────────────────────────────────────
 export const notificationService = {
   async getSettings(workspaceId, clientId) {
@@ -703,18 +727,30 @@ export const notificationService = {
     return this.getSettings(workspaceId, client.id).then((s) => ({ ...s, ...present(row, client), emailConfigured: s.emailConfigured }));
   },
 
-  async preview(workspaceId, clientId, period) {
-    const report = await buildReport(workspaceId, clientId, period);
-    return { subject: report.subject, html: report.html };
+  /** The last generated email if it is under an hour old, or a new one (always new with refresh). */
+  async preview(workspaceId, clientId, period, { refresh = false } = {}) {
+    const key = generatedKey(workspaceId, clientId, period);
+    const { id, at, report } = (!refresh && lastGenerated(key)) || keepGenerated(key, await buildReport(workspaceId, clientId, period));
+    return { previewId: id, generatedAt: new Date(at).toISOString(), writtenBy: report.writtenBy, subject: report.subject, html: report.html };
   },
 
-  /** Send a report now to the saved recipients (or to `to`, if given). */
-  async sendNow(workspaceId, clientId, period, to = null) {
+  /**
+   * Send a report now to the saved recipients (or to `to`: one address or a list).
+   * With previewId, sends exactly that previewed email instead of writing a new one.
+   */
+  async sendNow(workspaceId, clientId, period, to = null, previewId = null) {
     const client = await loadClient(workspaceId, clientId);
     const row = await prisma.clientNotificationSetting.findUnique({ where: { clientId } });
-    const recipients = to ? [to] : parseList(row?.recipients);
+    const recipients = to?.length ? [...new Set([to].flat().map((e) => e.toLowerCase()))] : parseList(row?.recipients);
     if (!recipients.length) throw new AppError('Add at least one recipient first.', 400);
-    const report = await buildReport(workspaceId, client.id, period);
+    let report;
+    if (previewId) {
+      const last = lastGenerated(generatedKey(workspaceId, client.id, period));
+      if (last?.id !== previewId) throw new AppError('This preview is no longer available. Click Regenerate, check the email, then send it.', 409);
+      report = last.report;
+    } else {
+      report = await buildReport(workspaceId, client.id, period);
+    }
     const res = await emailService.sendHtmlEmail({ workspaceId, to: recipients.join(', '), subject: report.subject, html: report.html, text: report.text });
     return { ...res, recipients, subject: report.subject };
   },

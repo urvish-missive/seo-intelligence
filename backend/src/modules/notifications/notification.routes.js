@@ -29,9 +29,11 @@ const settingsSchema = z.object({
   alertsEnabled: z.boolean().default(false),
   alertTypes: z.array(z.enum(ALERT_TYPES)).default(ALERT_TYPES),
 });
+const emailAddress = z.string().trim().email('Enter valid email addresses');
 const periodSchema = z.object({
   period: z.enum(['daily', 'weekly', 'monthly']),
-  to: z.string().trim().email().optional(),
+  to: z.union([emailAddress, z.array(emailAddress).min(1).max(25, 'Up to 25 recipients')]).optional(),
+  previewId: z.string().uuid().optional(), // send exactly this previewed email
 });
 
 router.get(base, ...guard, wrap((req) => notificationService.getSettings(req.params.workspaceId, req.params.clientId)));
@@ -39,13 +41,13 @@ router.put(base, ...guard, validateBody(settingsSchema), wrap((req) => notificat
 router.get(`${base}/preview`, ...guard, async (req, res, next) => {
   try {
     const { period } = periodSchema.pick({ period: true }).parse({ period: req.query.period || 'weekly' });
-    const p = await notificationService.preview(req.params.workspaceId, req.params.clientId, period);
+    const p = await notificationService.preview(req.params.workspaceId, req.params.clientId, period, { refresh: req.query.refresh === 'true' });
     res.json({ success: true, data: p });
   } catch (err) {
     next(err);
   }
 });
-router.post(`${base}/send`, ...guard, validateBody(periodSchema), wrap((req) => notificationService.sendNow(req.params.workspaceId, req.params.clientId, req.body.period, req.body.to)));
+router.post(`${base}/send`, ...guard, validateBody(periodSchema), wrap((req) => notificationService.sendNow(req.params.workspaceId, req.params.clientId, req.body.period, req.body.to, req.body.previewId)));
 router.get(`${base}/alerts/check`, ...guard, wrap((req) => notificationService.checkAlertsNow(req.params.workspaceId, req.params.clientId)));
 
 export default router;

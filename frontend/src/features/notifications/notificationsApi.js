@@ -15,10 +15,10 @@ export const notificationsApi = baseApi.injectEndpoints({
       invalidatesTags: (r, e, { clientId }) => [{ type: 'Client', id: `notify-${clientId}` }],
     }),
     previewClientReport: builder.query({
-      query: ({ workspaceId, clientId, period }) => ({ url: `${base({ workspaceId, clientId })}/preview`, params: { period } }),
+      query: ({ workspaceId, clientId, period, refresh }) => ({ url: `${base({ workspaceId, clientId })}/preview`, params: { period, ...(refresh ? { refresh: true } : {}) } }),
     }),
     sendClientReport: builder.mutation({
-      query: ({ workspaceId, clientId, period, to }) => ({ url: `${base({ workspaceId, clientId })}/send`, method: 'POST', body: { period, to } }),
+      query: ({ workspaceId, clientId, period, to, previewId }) => ({ url: `${base({ workspaceId, clientId })}/send`, method: 'POST', body: { period, to, previewId } }),
     }),
     checkClientAlerts: builder.query({
       query: (args) => `${base(args)}/alerts/check`,

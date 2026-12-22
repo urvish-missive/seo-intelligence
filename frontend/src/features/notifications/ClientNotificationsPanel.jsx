@@ -2,7 +2,7 @@
 // Super Admin: who receives this client's overview emails and alerts, and how often.
 
 import React, { useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, Eye, Mail, Send, Siren, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Eye, Mail, RefreshCw, Send, Siren, X } from 'lucide-react';
 import Modal from '../../components/common/Modal.jsx';
 import {
   useGetClientNotificationsQuery,
@@ -50,7 +50,9 @@ export default function ClientNotificationsPanel({ workspaceId, clientId }) {
   const [form, setForm] = useState(null);
   const [emailInput, setEmailInput] = useState('');
   const [msg, setMsg] = useState(null); // { ok, text }
-  const [preview, setPreview] = useState(null);
+  const [preview, setPreview] = useState(null); // { period, previewId, generatedAt, writtenBy, subject, html }
+  const [sendTo, setSendTo] = useState('');
+  const [previewMsg, setPreviewMsg] = useState(null); // { ok, text }, shown inside the preview
   const [alertCheck, setAlertCheck] = useState(null);
 
   const s = data?.data;
@@ -98,9 +100,35 @@ export default function ClientNotificationsPanel({ workspaceId, clientId }) {
     setMsg(null);
     try {
       const r = await loadPreview({ workspaceId, clientId, period }).unwrap();
-      setPreview(r.data);
+      setPreviewMsg(null);
+      setPreview({ ...r.data, period });
     } catch (err) {
       flash(false, err?.data?.message || 'Could not build the preview.');
+    }
+  };
+  const doRegenerate = async () => {
+    setPreviewMsg(null);
+    const { period } = preview;
+    try {
+      const r = await loadPreview({ workspaceId, clientId, period, refresh: true }).unwrap();
+      setPreview((p) => (p ? { ...r.data, period } : p)); // stay closed if it was closed meanwhile
+    } catch (err) {
+      setPreviewMsg({ ok: false, text: err?.data?.message || 'Could not regenerate the email.' });
+    }
+  };
+  /** Send exactly the email on screen to the addresses typed in the preview. */
+  const doSendPreview = async (e) => {
+    e.preventDefault();
+    const to = [...new Set(sendTo.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))];
+    const bad = to.filter((x) => !EMAIL.test(x));
+    if (!to.length) return setPreviewMsg({ ok: false, text: 'Enter at least one email address.' });
+    if (bad.length) return setPreviewMsg({ ok: false, text: `Not a valid email: ${bad.join(', ')}` });
+    setPreviewMsg(null);
+    try {
+      const r = (await sendNow({ workspaceId, clientId, period: preview.period, to, previewId: preview.previewId }).unwrap()).data;
+      setPreviewMsg({ ok: r.sent, text: r.sent ? `Sent to ${r.recipients.join(', ')}.` : `Not sent: ${r.reason}` });
+    } catch (err) {
+      setPreviewMsg({ ok: false, text: err?.data?.message || 'Could not send.' });
     }
   };
   const doSend = async (period) => {
@@ -247,7 +275,37 @@ export default function ClientNotificationsPanel({ workspaceId, clientId }) {
       </div>
 
       <Modal isOpen={Boolean(preview)} onClose={() => setPreview(null)} title={preview?.subject || "Preview"} maxWidth="max-w-6xl">
-        {preview && <iframe title="Report preview" srcDoc={preview.html} sandbox="" className="w-full h-[70vh] rounded border border-surface-200 bg-white" />}
+        {preview && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-surface-500">
+                Generated {new Date(preview.generatedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · {preview.writtenBy ? `AI summary by ${preview.writtenBy}` : 'Standard summary (no AI)'}
+              </span>
+              <button type="button" className="btn-secondary btn-sm" disabled={previewing || sending} onClick={doRegenerate} title="Write this email again from the latest data">
+                <RefreshCw className={`w-3.5 h-3.5 ${previewing ? 'animate-spin' : ''}`} /> {previewing ? 'Regenerating…' : 'Regenerate'}
+              </button>
+            </div>
+            <form onSubmit={doSendPreview} noValidate className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                inputMode="email"
+                aria-label="Send this email to"
+                className="input flex-1 min-w-[220px]"
+                placeholder="Send to: name@company.com (separate several with commas)"
+                value={sendTo}
+                onChange={(e) => setSendTo(e.target.value)}
+              />
+              {s.recipients.length > 0 && (
+                <button type="button" className="btn-secondary" onClick={() => setSendTo(s.recipients.join(', '))}>Use saved recipients ({s.recipients.length})</button>
+              )}
+              <button type="submit" className="btn-primary" disabled={sending || previewing || !s.emailConfigured} title={s.emailConfigured ? 'Send exactly the email shown below' : 'Set up email sending under Settings → Email first'}>
+                <Send className="w-3.5 h-3.5" /> {sending ? 'Sending…' : 'Send this email'}
+              </button>
+            </form>
+            {previewMsg && <p role="status" className={`text-xs ${previewMsg.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{previewMsg.text}</p>}
+            <iframe title="Report preview" srcDoc={preview.html} sandbox="" className={`w-full h-[60vh] rounded border border-surface-200 bg-white ${previewing ? 'opacity-50' : ''}`} />
+          </div>
+        )}
       </Modal>
     </div>
   );
