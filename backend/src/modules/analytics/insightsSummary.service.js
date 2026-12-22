@@ -274,6 +274,8 @@ export class InsightsSummaryService {
         .replace(/\s*\(\s*(?:F\d+\s*[,;]?\s*)+\)/g, '')
         .replace(/\s+([.,;:])/g, '$1')
         .trim();
+      // Small models sometimes answer with only a reference, e.g. "[F3]"
+      if (!/[a-z]/i.test(text.replace(/\bF\d+\b/g, ''))) return null;
       if (!ids.length) {
         removed.push({ section, text, reason: 'did not say which data it was based on' });
         return null;

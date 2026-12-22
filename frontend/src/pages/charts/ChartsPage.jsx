@@ -18,7 +18,7 @@ import {
   ResponsiveContainer,
   Cell,
 } from 'recharts';
-import { BarChart4, Info, AlertTriangle, ArrowUpRight, ArrowDownRight, Minus, Download, Loader2, Upload, Plus, X, ImageDown } from 'lucide-react';
+import { BarChart4, Info, AlertTriangle, ArrowUpRight, ArrowDownRight, Minus, Download, Loader2, Upload, Plus, X, ImageDown, ChevronDown } from 'lucide-react';
 import { downloadChartImage } from '../../utils/chartImage.js';
 import ClarityCsvImportModal from '../../features/integrations/components/ClarityCsvImportModal.jsx';
 import GscAiImportModal from '../../features/integrations/components/GscAiImportModal.jsx';
@@ -294,14 +294,52 @@ function ChartTooltip({ active, payload, unit, units, series }) {
   );
 }
 
-function Select({ label, value, onChange, children, disabled }) {
+/**
+ * Compact filter: only the chosen value, as wide as its text. The label shows on hover
+ * and is read by screen readers; `text` replaces values that need it to make sense ("None").
+ * The real <select> lies invisibly on top, so keyboard and phone pickers work as usual.
+ */
+function Select({ label, value, onChange, children, disabled, active = false, text, dot }) {
+  const options = React.Children.toArray(children).flat().filter((c) => c?.type === 'option');
+  const chosen = options.find((o) => String(o.props.value) === String(value)) || options[0];
   return (
-    <label className="block">
-      <span className="block text-xs font-medium text-surface-700 mb-1.5">{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="input w-full" disabled={disabled}>
+    <label
+      title={label}
+      className={`relative inline-flex h-7 max-w-full items-center gap-1 rounded-md border px-2 text-xs transition-colors focus-within:ring-2 focus-within:ring-brand-500 ${
+        disabled
+          ? 'border-surface-200 bg-surface-50 opacity-60'
+          : active
+            ? 'border-brand-300 bg-brand-50 hover:border-brand-400'
+            : 'border-surface-200 bg-white hover:border-surface-300 hover:bg-surface-50'
+      }`}
+    >
+      {dot && <span className="mr-0.5 h-2 w-2 flex-shrink-0 rounded-full" style={{ background: dot }} />}
+      <span className={`max-w-[180px] truncate font-medium ${active ? 'text-brand-800' : 'text-surface-800'}`}>{text || (chosen?.props.children ?? '—')}</span>
+      <ChevronDown className={`h-3 w-3 flex-shrink-0 ${active ? 'text-brand-500' : 'text-surface-400'}`} aria-hidden="true" />
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={disabled}
+        className="absolute inset-0 h-full w-full cursor-pointer text-sm opacity-0 disabled:cursor-not-allowed"
+      >
         {children}
       </select>
     </label>
+  );
+}
+
+/** Two month fields on one line. */
+function MonthRange({ label, from, to, onFrom, onTo, max, error }) {
+  const field = `h-7 min-w-0 rounded-md border bg-white px-2 text-xs text-surface-900 focus:outline-none focus:ring-2 focus:ring-brand-500 ${error ? 'border-danger-500' : 'border-surface-200'}`;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs text-surface-500">
+      <span>{label}</span>
+      <input type="month" aria-label={`${label}: from month`} className={field} value={from} max={max} onChange={(e) => onFrom(e.target.value)} />
+      <span>to</span>
+      <input type="month" aria-label={`${label}: to month`} className={field} value={to} max={max} onChange={(e) => onTo(e.target.value)} />
+      {error && <span className="text-rose-600">{error}</span>}
+    </div>
   );
 }
 
@@ -798,18 +836,20 @@ export default function ChartsPage() {
       />
 
       {/* Filters */}
-      <div className="card p-5 space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-surface-200 p-0.5 bg-surface-50">
+      <div className="card px-3 py-2 space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex h-7 rounded-md border border-surface-200 p-0.5 bg-surface-50">
             {[
-              ['single', 'Single source'],
-              ['compare', 'Compare'],
-            ].map(([id, label]) => (
+              ['single', 'Single', 'One source'],
+              ['compare', 'Compare', 'Two or three series side by side'],
+            ].map(([id, label, help]) => (
               <button
                 key={id}
                 type="button"
+                title={help}
+                aria-pressed={mode === id}
                 onClick={() => setMode(id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                className={`px-2 text-xs font-medium rounded transition-colors ${
                   mode === id ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'
                 }`}
               >
@@ -817,40 +857,33 @@ export default function ChartsPage() {
               </button>
             ))}
           </div>
-          {mode === 'single' && (
-            <div className="inline-flex rounded-lg border border-surface-200 p-0.5 bg-surface-50">
-              {SOURCES_ORDER.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => {
-                    setSource(s);
-                    setSegmentValue('');
-                  }}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors flex items-center gap-1.5 ${
-                    source === s ? 'bg-white text-surface-900 shadow-sm' : 'text-surface-500 hover:text-surface-800'
-                  }`}
-                >
-                  <span className="w-2 h-2 rounded-full" style={{ background: SOURCE_COLORS[s] }} />
-                  {SOURCE_SHORT[s]}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <Select label="Website" value={websiteId} onChange={setWebsiteId} disabled={!websites.length}>
             {!websites.length && <option value="">No websites yet</option>}
             {websites.map((w) => (
               <option key={w.id} value={w.id}>
-                {w.name} ({w.domain})
+                {w.name}
               </option>
             ))}
           </Select>
 
           {mode === 'single' && (
             <>
+              <Select
+                label="Source"
+                dot={SOURCE_COLORS[source]}
+                value={source}
+                onChange={(v) => {
+                  setSource(v);
+                  setSegmentValue('');
+                }}
+              >
+                {SOURCES_ORDER.map((src) => (
+                  <option key={src} value={src}>
+                    {SOURCE_SHORT[src]}
+                  </option>
+                ))}
+              </Select>
+
               <Select label="Metric" value={metricValid ? metric : ''} onChange={setMetric}>
                 {Object.entries(metrics).map(([k, m]) => (
                   <option key={k} value={k}>
@@ -861,6 +894,8 @@ export default function ChartsPage() {
 
               <Select
                 label="Segment by"
+                active={segment !== 'none'}
+                text={segment === 'none' ? 'No segment' : undefined}
                 value={segment}
                 onChange={(v) => {
                   setSegment(v);
@@ -870,13 +905,13 @@ export default function ChartsPage() {
               >
                 {Object.keys(segments).map((k) => (
                   <option key={k} value={k}>
-                    {SEGMENT_LABELS[k] || k}
+                    {k === 'none' ? 'None' : SEGMENT_LABELS[k] || k}
                   </option>
                 ))}
               </Select>
 
               {segment === 'none' && trafficFilters.length > 0 && (
-                <Select label="Traffic" value={traffic} onChange={setTraffic}>
+                <Select label="Traffic" active={!!traffic} value={traffic} onChange={setTraffic}>
                   <option value="">All traffic</option>
                   {trafficFilters.map((t) => (
                     <option key={t.id} value={t.id} title={t.help || undefined}>
@@ -887,7 +922,7 @@ export default function ChartsPage() {
               )}
 
               {segment !== 'none' && (
-                <Select label={SEGMENT_LABELS[segment]} value={segmentValue} onChange={setSegmentValue}>
+                <Select label={SEGMENT_LABELS[segment]} active={!!segmentValue} value={segmentValue} onChange={setSegmentValue}>
                   <option value="">{SEGMENT_ALL_LABELS[segment] || 'All'}</option>
                   {(single.data?.data?.segmentOptions || []).map((o) => (
                     <option key={o} value={o}>
@@ -908,7 +943,7 @@ export default function ChartsPage() {
           </Select>
 
           {mode === 'single' && (
-            <Select label="Compare with" value={periodCompare} onChange={handlePeriodCompareChange}>
+            <Select label="Compare with" active={periodOn} text={periodOn ? undefined : 'No comparison'} value={periodCompare} onChange={handlePeriodCompareChange}>
               {PERIOD_COMPARE.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.label}
@@ -917,185 +952,150 @@ export default function ChartsPage() {
             </Select>
           )}
 
-          {periodOn && (
-            <div className="sm:col-span-2 lg:col-span-5 -mt-1">
-              {periodCompare === 'custom' ? (
-                <div className="grid grid-cols-2 gap-3 max-w-md">
-                  <label className="block">
-                    <span className="block text-xs font-medium text-surface-700 mb-1.5">Compare from month</span>
-                    <input type="month" className={`input w-full ${cmpError ? 'input-error' : ''}`} value={cmpFrom} max={currentMonth} onChange={(e) => setCmpFrom(e.target.value)} />
-                  </label>
-                  <label className="block">
-                    <span className="block text-xs font-medium text-surface-700 mb-1.5">Compare to month</span>
-                    <input type="month" className={`input w-full ${cmpError ? 'input-error' : ''}`} value={cmpTo} max={currentMonth} onChange={(e) => setCmpTo(e.target.value)} />
-                  </label>
-                </div>
-              ) : null}
-              {cmpError ? (
-                <p className="text-2xs text-rose-600 mt-1">{cmpError}</p>
-              ) : rangeB ? (
-                <p className="text-2xs text-surface-500 mt-1.5 flex items-center gap-1.5 flex-wrap">
-                  <span className="w-2.5 h-2.5 rounded-sm" style={{ background: color }} /> {startDate} → {endDate}
-                  <span className="text-surface-300">vs</span>
-                  <span className="w-2.5 h-2.5 rounded-sm" style={{ background: PERIOD_B_COLOR }} /> {rangeB.startDate} → {rangeB.endDate}
-                  {monthCount(startDate, endDate) !== monthCount(rangeB.startDate, rangeB.endDate) && (
-                    <span className="text-amber-700">· the periods have different lengths, so months are paired in order</span>
-                  )}
-                </p>
-              ) : null}
-            </div>
-          )}
 
           {preset === 'custom' && (
-            <div className="sm:col-span-2 lg:col-span-5">
-              <div className="grid grid-cols-2 gap-3 max-w-md">
-                <label className="block">
-                  <span className="block text-xs font-medium text-surface-700 mb-1.5">From month</span>
-                  <input
-                    type="month"
-                    className={`input w-full ${customError ? 'input-error' : ''}`}
-                    value={customFrom}
-                    max={currentMonth}
-                    onChange={(e) => setCustomFrom(e.target.value)}
-                  />
-                </label>
-                <label className="block">
-                  <span className="block text-xs font-medium text-surface-700 mb-1.5">To month</span>
-                  <input
-                    type="month"
-                    className={`input w-full ${customError ? 'input-error' : ''}`}
-                    value={customTo}
-                    max={currentMonth}
-                    onChange={(e) => setCustomTo(e.target.value)}
-                  />
-                </label>
-              </div>
-              {customError && <p className="text-2xs text-rose-600 mt-1">{customError}</p>}
+            <MonthRange label="Period" from={customFrom} to={customTo} onFrom={setCustomFrom} onTo={setCustomTo} max={currentMonth} error={customError} />
+          )}
+          {periodOn && periodCompare === 'custom' && (
+            <MonthRange label="vs" from={cmpFrom} to={cmpTo} onFrom={setCmpFrom} onTo={setCmpTo} max={currentMonth} error={cmpError} />
+          )}
+          {periodOn && periodCompare !== 'custom' && cmpError && <span className="text-xs text-rose-600">{cmpError}</span>}
+          {periodOn && !cmpError && rangeB && monthCount(startDate, endDate) !== monthCount(rangeB.startDate, rangeB.endDate) && (
+            <span className="text-xs text-amber-700">Periods have different lengths, so months are paired in order</span>
+          )}
+
+          {mode === 'compare' && (
+            <div className="flex items-center gap-1.5 sm:ml-auto">
+              {compareSeries.length < MAX_SERIES && (
+                <button
+                  type="button"
+                  className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-brand-700 hover:bg-brand-50"
+                  onClick={() => setCompareSeries((prev) => [...prev, { source: 'gsc', segment: 'none', segmentValue: '', metric: 'clicks' }])}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add series
+                </button>
+              )}
+              <button
+                type="button"
+                className="h-7 rounded-md px-2 text-xs font-medium text-surface-500 hover:bg-surface-100"
+                title="Back to GA4 vs Clarity users"
+                onClick={() => setCompareSeries(DEFAULT_COMPARE)}
+              >
+                Reset
+              </button>
             </div>
           )}
         </div>
 
         {/* Compare: each series has the same filters as Single source */}
         {mode === 'compare' && (
-          <div className="space-y-3 pt-1">
+          <div className="flex flex-wrap gap-x-5 gap-y-2 border-t border-surface-100 pt-2">
             {compareSeries.map((s, i) => {
               const segs = catalogue?.[s.source]?.segments || {};
               const mets = segs[s.segment] || {};
               const options = seriesQueries[i]?.data?.data?.segmentOptions || [];
               return (
-                <div key={i} className="rounded-xl border border-surface-200 p-3">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="flex items-center gap-2 text-xs font-semibold text-surface-700">
-                      <span className="w-3 h-3 rounded-sm" style={{ background: SERIES_COLORS[i] }} />
-                      Series {SERIES_LETTERS[i]}
-                    </span>
-                    {compareSeries.length > 2 && (
-                      <button
-                        type="button"
-                        className="p-1 text-surface-400 hover:text-rose-600"
-                        title="Remove this series"
-                        onClick={() => setCompareSeries((prev) => prev.filter((_, j) => j !== i))}
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <Select label="Source" value={s.source} onChange={(v) => updateSeries(i, { source: v })}>
-                      {SOURCES_ORDER.map((src) => (
-                        <option key={src} value={src}>
-                          {SOURCE_SHORT[src]}
+                <div key={i} className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-2xs font-bold text-white"
+                    style={{ background: SERIES_COLORS[i] }}
+                    title={`Series ${SERIES_LETTERS[i]}`}
+                  >
+                    {SERIES_LETTERS[i]}
+                  </span>
+                  <Select label="Source" value={s.source} onChange={(v) => updateSeries(i, { source: v })}>
+                    {SOURCES_ORDER.map((src) => (
+                      <option key={src} value={src}>
+                        {SOURCE_SHORT[src]}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select label="Metric" value={mets[s.metric] ? s.metric : ''} onChange={(v) => updateSeries(i, { metric: v })}>
+                    {Object.entries(mets).map(([k, m]) => (
+                      <option key={k} value={k}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Select
+                    label="Segment by"
+                    active={s.segment !== 'none'}
+                    text={s.segment === 'none' ? 'No segment' : undefined}
+                    value={s.segment}
+                    onChange={(v) => updateSeries(i, { segment: v })}
+                    disabled={Object.keys(segs).length < 2}
+                  >
+                    {Object.keys(segs).map((k) => (
+                      <option key={k} value={k}>
+                        {k === 'none' ? 'None' : SEGMENT_LABELS[k] || k}
+                      </option>
+                    ))}
+                  </Select>
+                  {s.segment === 'none' && (catalogue?.[s.source]?.trafficFilters || []).length > 0 && (
+                    <Select label="Traffic" active={!!s.traffic} value={s.traffic || ''} onChange={(v) => updateSeries(i, { traffic: v })}>
+                      <option value="">All traffic</option>
+                      {catalogue[s.source].trafficFilters.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.label}
                         </option>
                       ))}
                     </Select>
-                    <Select label="Metric" value={mets[s.metric] ? s.metric : ''} onChange={(v) => updateSeries(i, { metric: v })}>
-                      {Object.entries(mets).map(([k, m]) => (
-                        <option key={k} value={k}>
-                          {m.label}
+                  )}
+                  {s.segment !== 'none' && (
+                    <Select label={SEGMENT_LABELS[s.segment]} active={!!s.segmentValue} value={s.segmentValue} onChange={(v) => updateSeries(i, { segmentValue: v })}>
+                      <option value="">{SEGMENT_ALL_LABELS[s.segment] || 'All'}</option>
+                      {options.map((o) => (
+                        <option key={o} value={o}>
+                          {s.source === 'gsc' && s.segment === 'country' ? o.toUpperCase() : o}
                         </option>
                       ))}
                     </Select>
-                    <Select
-                      label="Segment by"
-                      value={s.segment}
-                      onChange={(v) => updateSeries(i, { segment: v })}
-                      disabled={Object.keys(segs).length < 2}
+                  )}
+                  {compareSeries.length > 2 && (
+                    <button
+                      type="button"
+                      className="p-0.5 text-surface-400 hover:text-rose-600"
+                      title="Remove this series"
+                      aria-label={`Remove series ${SERIES_LETTERS[i]}`}
+                      onClick={() => setCompareSeries((prev) => prev.filter((_, j) => j !== i))}
                     >
-                      {Object.keys(segs).map((k) => (
-                        <option key={k} value={k}>
-                          {SEGMENT_LABELS[k] || k}
-                        </option>
-                      ))}
-                    </Select>
-                    {s.segment === 'none' && (catalogue?.[s.source]?.trafficFilters || []).length > 0 && (
-                      <Select label="Traffic" value={s.traffic || ''} onChange={(v) => updateSeries(i, { traffic: v })}>
-                        <option value="">All traffic</option>
-                        {catalogue[s.source].trafficFilters.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.label}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                    {s.segment !== 'none' && (
-                      <Select label={SEGMENT_LABELS[s.segment]} value={s.segmentValue} onChange={(v) => updateSeries(i, { segmentValue: v })}>
-                        <option value="">{SEGMENT_ALL_LABELS[s.segment] || 'All'}</option>
-                        {options.map((o) => (
-                          <option key={o} value={o}>
-                            {s.source === 'gsc' && s.segment === 'country' ? o.toUpperCase() : o}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </div>
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               );
             })}
-            <div className="flex flex-wrap items-center gap-2">
-              {compareSeries.length < MAX_SERIES && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setCompareSeries((prev) => [...prev, { source: 'gsc', segment: 'none', segmentValue: '', metric: 'clicks' }])}
-                >
-                  <Plus className="w-4 h-4" />
-                  Add series
-                </button>
-              )}
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCompareSeries(DEFAULT_COMPARE)}>
-                Reset to GA4 vs Clarity users
-              </button>
-            </div>
           </div>
         )}
       </div>
 
       {/* Notes about how numbers are counted */}
       {mode === 'single' && chart?.meta?.usersMethod === 'ga4_monthly_unique' && (
-        <div className="flex gap-2 text-xs text-surface-600 bg-brand-50 border border-brand-100 rounded-lg p-3">
-          <Info className="w-4 h-4 text-brand-600 flex-shrink-0 mt-0.5" />
+        <div className="flex gap-1.5 text-xs text-surface-500 px-1">
+          <Info className="w-3.5 h-3.5 text-brand-600 flex-shrink-0 mt-0.5" />
           Unique users per month, fetched from GA4. A visitor who comes back on several days counts once per month.
         </div>
       )}
       {mode === 'single' && chart?.meta?.usersMethod === 'sum_of_daily' && (
-        <div className="flex gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-          <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+        <div className="flex gap-1.5 text-xs text-amber-800 px-1">
+          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 flex-shrink-0 mt-0.5" />
           These bars add up daily user counts, so a visitor who comes on 5 days counts 5 times. Read them as a trend, not as
           unique visitors.
           {chart.meta.csvMonths > 0 && ' Months marked "CSV" use Clarity’s own monthly figures from an imported dashboard download.'}
         </div>
       )}
       {mode === 'single' && chart?.meta?.csvMonths > 0 && chart.meta.usersMethod !== 'sum_of_daily' && (
-        <div className="flex gap-2 text-xs text-surface-600 bg-brand-50 border border-brand-100 rounded-lg p-3">
-          <Info className="w-4 h-4 text-brand-600 flex-shrink-0 mt-0.5" />
+        <div className="flex gap-1.5 text-xs text-surface-500 px-1">
+          <Info className="w-3.5 h-3.5 text-brand-600 flex-shrink-0 mt-0.5" />
           {chart.meta.csvMonths} month{chart.meta.csvMonths === 1 ? '' : 's'} marked &quot;CSV&quot; come from Clarity dashboard
           downloads you imported.
         </div>
       )}
       {mode === 'compare' && chart?.meta?.compare && (
-        <div className="flex gap-2 text-xs text-surface-600 bg-surface-50 border border-surface-200 rounded-lg p-3">
-          <Info className="w-4 h-4 text-surface-500 flex-shrink-0 mt-0.5" />
-          <div className="space-y-1">
+        <div className="flex gap-1.5 text-xs text-surface-500 px-1">
+          <Info className="w-3.5 h-3.5 text-surface-500 flex-shrink-0 mt-0.5" />
+          <div className="[&>p]:inline [&>p]:mr-1">
             <p>Each series is shown side by side, never added together.</p>
             {new Set(chart.meta.series.map((s) => s.meta.source)).size > 1 &&
               chart.meta.series.some((s) => s.meta.usersMethod) && (
