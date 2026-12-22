@@ -1991,3 +1991,38 @@ model AlertLog {
   @@index([clientId])
   @@map("alert_logs")
 }
+
+/// Blog Studio: one topic from idea to finished blog.
+/// (Table is also created at startup by config/schemaUpgrades.js.)
+model BlogPost {
+  id              String    @id @default(uuid())
+  workspaceId     String
+  websiteId       String
+  /// finding (placeholder while topics are searched) | topic | rejected | outlining | outlined | writing | draft | approved
+  status          String    @db.VarChar(20)
+  title           String    @default("") @db.VarChar(300)
+  keyword         String    @default("") @db.VarChar(300)
+  reason          String?   @db.Text
+  evidence        String?   @db.Text // JSON: search queries behind the topic
+  notes           String?   @db.Text // facts and examples from the user for the writer
+  research        String?   @db.MediumText // JSON: Google check, shown to people only
+  outlines        String?   @db.MediumText // JSON array
+  chosenOutline   Int?
+  metaTitle       String?   @db.VarChar(300)
+  metaDescription String?   @db.VarChar(500)
+  slug            String?   @db.VarChar(300)
+  article         String?   @db.MediumText // Markdown
+  checks          String?   @db.Text // JSON array: sentences to verify
+  error           String?   @db.Text
+  jobToken        String?   @db.VarChar(40)
+  busySince       DateTime?
+  model           String?   @db.VarChar(100)
+  inputTokens     Int       @default(0)
+  outputTokens    Int       @default(0)
+  costUsd         Float     @default(0)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([websiteId, status])
+  @@map("blog_posts")
+}

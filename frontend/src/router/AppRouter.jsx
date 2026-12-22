@@ -35,6 +35,8 @@ function OwnAnalyticsRedirect() {
 const InsightsPage = lazy(() => import('../pages/insights/InsightsPage.jsx'));
 const ContentTrackerPage = lazy(() => import('../pages/tracker/ContentTrackerPage.jsx'));
 
+const BlogStudioPage = lazy(() => import('../pages/blog/BlogStudioPage.jsx'));
+
 function ProtectedRoute({ children }) {
   const isAuthenticated = useSelector(selectIsAuthenticated);
   const user = useSelector(selectCurrentUser);
@@ -114,6 +116,7 @@ export default function AppRouter() {
           <Route path="charts" element={<ChartsPage />} />
           <Route path="insights" element={<InsightsPage />} />
           <Route path="tracker" element={<ContentTrackerPage />} />
+          <Route path="blog" element={<BlogStudioPage />} />
           <Route path="site-tracking" element={<OwnTrackingPage />} />
           {/* Own Analytics was merged into Own Tracking; keep old links working */}
           <Route path="own-analytics" element={<OwnAnalyticsRedirect />} />

@@ -103,8 +103,17 @@ export function sameText(a, b) {
   return both.filter((x) => A.has(x) && B.has(x)).length / both.length;
 }
 
-/** Open a page. { status, finalUrl, page } or { error }. */
-export async function openPage(url) {
+/** Page title and main text (without menus and footers), as people read it. */
+export function pageText(html) {
+  const clean = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|noscript|svg|template)\b[\s\S]*?<\/\1>/gi, ' ');
+  return {
+    title: plain(/<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(clean)?.[1] || '').slice(0, 300),
+    text: plain((/<body\b[^>]*>([\s\S]*)/i.exec(clean)?.[1] ?? clean).replace(/<(nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, ' ')),
+  };
+}
+
+/** Open a page. { status, finalUrl, page } or { error }. `read` turns the HTML into `page`. */
+export async function openPage(url, { read = readPage } = {}) {
   let at = url;
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
     const u = new URL(at);
@@ -134,7 +143,7 @@ export async function openPage(url) {
       continue;
     }
     const isHtml = /html/i.test(res.headers['content-type'] || 'html');
-    return { status: res.status, finalUrl: at, page: res.status === 200 && isHtml ? readPage(String(res.data), res.headers, at) : null };
+    return { status: res.status, finalUrl: at, page: res.status === 200 && isHtml ? read(String(res.data), res.headers, at) : null };
   }
   return { error: 'too many redirects' };
 }

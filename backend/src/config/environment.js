@@ -51,6 +51,8 @@ const envSchema = z.object({
   GEMINI_API_KEY: z.string().trim().optional(),
   GEMINI_API_KEY_2: z.string().trim().optional(),
   GEMINI_MODEL: z.string().trim().optional().transform((v) => v || 'gemini-3.5-flash-lite'),
+  // Blog Studio writes with a stronger model than the short email summaries
+  GEMINI_BLOG_MODEL: z.string().trim().optional().transform((v) => v || 'gemini-3.8-flash'),
 
   // Sync
   DEFAULT_SYNC_INTERVAL_MINUTES: z.string().default('360').transform(Number),

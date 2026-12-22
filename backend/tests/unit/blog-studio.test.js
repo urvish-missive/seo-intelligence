@@ -1,0 +1,137 @@
+// backend/tests/unit/blog-studio.test.js
+import { describe, it, expect, jest, afterEach } from '@jest/globals';
+import axios from 'axios';
+import { buildArticle, candidateQueries, checkOutlines, checkTopics, cleanLinks, costUsd, sentencesToCheck, similarPages, topicKey } from '../../src/modules/blog/blogText.js';
+import { blogService } from '../../src/modules/blog/blog.service.js';
+import { GeminiService, geminiService } from '../../src/modules/ai/services/gemini.service.js';
+import prisma from '../../src/config/database.js';
+
+afterEach(() => jest.restoreAllMocks());
+const row = (query, impressions, position, extra = {}) => ({ query, clicks: 1, impressions, posWeighted: impressions * position, source: 'Google', ...extra });
+
+describe('Blog topics', () => {
+  it('uses unbranded queries that rank low, and never adds Bing to Google', () => {
+    const list = candidateQueries(
+      [row('what is a softphone', 100, 12), row('what is a softphone', 100, 14), row('what is a softphone', 900, 9, { source: 'Bing' }), row('softphone', 500, 12), row('acme login page', 500, 12), row('best voip app', 400, 2), row('rare thing here', 1, 20)],
+      { isBranded: (q) => q.includes('acme') }
+    );
+    expect(list).toEqual([{ id: 'Q1', query: 'what is a softphone', clicks: 2, impressions: 200, position: 13, source: 'Google' }]);
+  });
+
+  it('keeps only topics with a real query, without repeats', () => {
+    const c = candidateQueries([row('what is a softphone', 200, 12), row('voip for call centers', 100, 12)]);
+    const topics = checkTopics(
+      [
+        { title: 'Softphones explained', mainQuery: 'Q1', relatedQueries: ['Q2', 'Q9'], reason: 'Useful.' },
+        { title: 'Same need again', mainQuery: 'Q1', relatedQueries: [] },
+        { title: 'Made up', mainQuery: 'Q7', relatedQueries: [] },
+        { title: 'Already suggested', mainQuery: 'Q2', relatedQueries: [] },
+      ],
+      c,
+      new Set([topicKey('Already Suggested?')])
+    );
+    expect(topics).toHaveLength(1);
+    expect(topics[0].keyword).toBe('what is a softphone');
+    expect(topics[0].evidence.map((e) => e.query)).toEqual(['what is a softphone', 'voip for call centers']);
+  });
+});
+
+it('points out existing pages about nearly the same thing', () => {
+  const pages = ['/saas-marketing-cost/', '/saas/', '/seo-budget/'].map((path) => ({ path, url: `https://site.com${path}` }));
+  expect(similarPages('saas marketing budgets', pages)).toEqual(['https://site.com/saas-marketing-cost/']);
+});
+
+describe('Blog outlines and text', () => {
+  it('drops thin outlines and unknown pages', () => {
+    const s = (heading) => ({ heading, points: ['x'] });
+    const out = checkOutlines([{ name: 'A', title: 'T', angle: '', sections: [s('1'), s('2'), s('3')], faqs: ['Why?'], links: ['P1', 'P8'] }, { name: 'B', title: 'T', sections: [s('1')] }], [{ id: 'P1', url: 'https://site.com/a' }]);
+    expect(out).toHaveLength(1);
+    expect(out[0].links).toEqual(['https://site.com/a']);
+  });
+
+  it('keeps links to known pages only, and removes images and HTML', () => {
+    const { article, removed } = cleanLinks('See [us](https://www.site.com/a/) or [them](https://other.com) or [new](https://site.com/none). ![x](https://a.b/c.png)<script>hi</script> [bad](javascript:alert(1))', ['https://site.com/a'], 'site.com');
+    expect(article).toContain('[us](https://www.site.com/a/)');
+    expect(article).not.toMatch(/other\.com|none|png|<|javascript/);
+    expect(removed).toBe(3);
+  });
+
+  it('lists sentences with figures that are not in the material', () => {
+    const checks = sentencesToCheck('## Intro\nIt takes 3 steps. **About 74%** of teams agree. We serve 500 clients.\n1. Costs $9 a month.', 'We serve 500 clients');
+    expect(checks).toEqual(['About 74% of teams agree.', 'Costs $9 a month.']);
+  });
+
+  it('also finds figures written as words and quoted sources', () => {
+    expect(sentencesToCheck('They spend forty-four percent on ads. They spend seven percent on tools. Research shows it works. Plan in five steps.', 'We spend 7% on tools')).toEqual(['They spend forty-four percent on ads.', 'Research shows it works.']);
+  });
+
+  it('makes the layout itself', () => {
+    const md = buildArticle({ introduction: ['Hello.'], sections: [{ heading: '## One', blocks: ['Text.', '- a', '- b', 'More.'] }, { heading: 'Empty', blocks: [] }], faqs: [{ question: 'Why?', answer: 'Because.' }], closing: ['Call us.'], closingHeading: '' });
+    expect(md).toBe('Hello.\n\n## One\n\nText.\n\n- a\n- b\n\nMore.\n\n## Frequently asked questions\n\n### Why?\n\nBecause.\n\n## Next step\n\nCall us.');
+  });
+
+  it('knows that the price changes in 2027, and does not guess unknown models', () => {
+    expect(costUsd('gemini-3.8-flash', 1e6, 1e6, new Date('2026-12-22'))).toBeCloseTo(4.5);
+    expect(costUsd('gemini-3.8-flash', 1e6, 1e6, new Date('2027-01-02'))).toBeCloseTo(9);
+    expect(costUsd('something-else', 1e6, 1e6)).toBe(0);
+  });
+});
+
+describe('Blog steps', () => {
+  const post = { id: 'p1', status: 'outlined', title: 'T', keyword: 'k', outlines: JSON.stringify([{ title: 'T', angle: '', sections: [], faqs: [], links: [] }]), evidence: '[]' };
+  const setup = (claimed = 1) => {
+    jest.spyOn(geminiService, 'isConfigured').mockReturnValue(true);
+    jest.spyOn(prisma.website, 'findFirst').mockResolvedValue({ id: 'w', name: 'Site', domain: 'site.com' });
+    jest.spyOn(prisma.blogPost, 'findFirst').mockResolvedValue(post);
+    jest.spyOn(blogService, 'siteMaterial').mockResolvedValue('We make phones.');
+    return jest.spyOn(prisma.blogPost, 'updateMany').mockResolvedValue({ count: claimed });
+  };
+
+  it('a second click does not pay twice', async () => {
+    setup(0);
+    const ask = jest.spyOn(geminiService, 'generateJson');
+    await expect(blogService.write('ws', 'w', 'p1', { outline: 0 })).rejects.toThrow('busy');
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('saves the draft only for its own job', async () => {
+    const update = setup();
+    jest.spyOn(geminiService, 'generateJson').mockResolvedValue({ json: { sections: [{ heading: 'H', blocks: ['word '.repeat(500)] }], metaTitle: 'M', metaDescription: 'D', slug: 'My Slug!' }, model: 'gemini-3.8-flash', inputTokens: 10, outputTokens: 5 });
+    await blogService.write('ws', 'w', 'p1', { outline: 0 });
+    await blogService.lastJob;
+    const saved = update.mock.calls.at(-1)[0];
+    expect(saved.where.jobToken).toBe(update.mock.calls[0][0].data.jobToken);
+    expect(saved.data).toMatchObject({ status: 'draft', slug: 'my-slug' });
+  });
+
+  it('uses the backup models when the main one stays overloaded', async () => {
+    const busy = new Error('Gemini (HTTP 503): high demand');
+    const ask = jest.spyOn(geminiService, 'generateJson').mockRejectedValueOnce(busy).mockRejectedValueOnce(new Error('Gemini (HTTP 429): limit')).mockRejectedValueOnce(new Error('Gemini: timeout of 120000ms exceeded')).mockResolvedValue({ json: {} });
+    await blogService.ask({ input: 'x' }, [1]);
+    expect(ask.mock.calls.map((c) => c[0].model)).toEqual(['gemini-3.8-flash', 'gemini-3.6-flash', geminiService.model, 'gemini-3.8-flash']);
+  });
+
+  it('goes back to the previous step when the AI fails', async () => {
+    const update = setup();
+    jest.spyOn(geminiService, 'generateJson').mockRejectedValue(new Error('Gemini (HTTP 429): quota'));
+    jest.spyOn(blogService, 'ask').mockRejectedValue(new Error('Gemini (HTTP 429): quota'));
+    await blogService.write('ws', 'w', 'p1', { outline: 0 });
+    await blogService.lastJob;
+    expect(update.mock.calls.at(-1)[0].data).toMatchObject({ status: 'outlined', error: expect.stringContaining('usage limit') });
+  });
+});
+
+it('Google check returns the text, sources and search suggestions', async () => {
+  const post = jest.spyOn(axios, 'post').mockResolvedValue({
+    data: {
+      status: 'completed',
+      steps: [
+        { type: 'google_search_result', result: [{ search_suggestions: '<div>chips</div>' }] },
+        { type: 'model_output', content: [{ type: 'text', text: 'Answer', annotations: [{ type: 'url_citation', url: 'https://a.com/x', title: 'a.com' }, { type: 'url_citation', url: 'javascript:1' }] }] },
+      ],
+    },
+  });
+  const res = await new GeminiService({ keys: ['k'] }).searchGoogle({ input: 'q', model: 'm' });
+  expect(res).toMatchObject({ text: 'Answer', sources: [{ url: 'https://a.com/x', title: 'a.com' }], suggestions: ['<div>chips</div>'], model: 'm' });
+  expect(post.mock.calls[0][1].tools).toEqual([{ type: 'google_search' }]);
+});

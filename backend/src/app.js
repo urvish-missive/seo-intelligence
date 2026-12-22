@@ -23,6 +23,7 @@ import clarityRoutes from './modules/integrations/clarity/clarity.routes.js';
 import bingRoutes from './modules/integrations/bing/bing.routes.js';
 import gscAiRoutes from './modules/integrations/gsc/gscAi.routes.js';
 import trackerRoutes from './modules/tracker/tracker.routes.js';
+import blogRoutes from './modules/blog/blog.routes.js';
 import notificationRoutes from './modules/notifications/notification.routes.js';
 import pagesReportRoutes from './modules/pages/pagesReport.routes.js';
 import { memberWebsiteScope, memberWebsiteFromRequest } from './middleware/memberScope.js';
@@ -122,6 +123,7 @@ export function createApp() {
   app.use('/api/v1', bingRoutes);
   app.use('/api/v1', gscAiRoutes);
   app.use('/api/v1', trackerRoutes);
+  app.use('/api/v1', blogRoutes);
   app.use('/api/v1', notificationRoutes);
   app.use('/api/v1', pagesReportRoutes);
   app.use('/api/v1', emailRoutes);

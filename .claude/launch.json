@@ -29,6 +29,15 @@
         "process.env.API_PROXY_TARGET='http://localhost:3002';require('child_process').spawn('npm',['--prefix','frontend','run','dev','--','--port','5174','--strictPort'],{stdio:'inherit',shell:true}).on('exit',c=>process.exit(c))"
       ],
       "port": 5174
+    },
+    {
+      "name": "backend-gemini-test",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "-e",
+        "const e=require('util').parseEnv(require('fs').readFileSync('backend/.env','utf8'));process.loadEnvFile('backend/.env.local');for(const k of ['GEMINI_API_KEY','GEMINI_API_KEY_2'])if(e[k])process.env[k]=e[k];import(require('url').pathToFileURL('backend/src/server.js'))"
+      ],
+      "port": 3002
     }
   ]
 }

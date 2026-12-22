@@ -143,6 +143,37 @@ const TABLES = [
     INDEX site_events_site_ts_idx (websiteId, ts),
     PRIMARY KEY (id)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  // Blog Studio (modules/blog): a topic, its outlines and the finished blog
+  `CREATE TABLE IF NOT EXISTS blog_posts (
+    id VARCHAR(191) NOT NULL,
+    workspaceId VARCHAR(191) NOT NULL,
+    websiteId VARCHAR(191) NOT NULL,
+    status VARCHAR(20) NOT NULL,
+    title VARCHAR(300) NOT NULL DEFAULT '',
+    keyword VARCHAR(300) NOT NULL DEFAULT '',
+    reason TEXT NULL,
+    evidence TEXT NULL,
+    notes TEXT NULL,
+    research MEDIUMTEXT NULL,
+    outlines MEDIUMTEXT NULL,
+    chosenOutline INT NULL,
+    metaTitle VARCHAR(300) NULL,
+    metaDescription VARCHAR(500) NULL,
+    slug VARCHAR(300) NULL,
+    article MEDIUMTEXT NULL,
+    checks TEXT NULL,
+    error TEXT NULL,
+    jobToken VARCHAR(40) NULL,
+    busySince DATETIME(3) NULL,
+    model VARCHAR(100) NULL,
+    inputTokens INT NOT NULL DEFAULT 0,
+    outputTokens INT NOT NULL DEFAULT 0,
+    costUsd DOUBLE NOT NULL DEFAULT 0,
+    createdAt DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updatedAt DATETIME(3) NOT NULL,
+    INDEX blog_posts_websiteId_status_idx (websiteId, status),
+    PRIMARY KEY (id)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
   // Alerts: how each important page looked at the last check (modules/notifications/pageWatch.js)
   `CREATE TABLE IF NOT EXISTS page_watch (
     websiteId VARCHAR(191) NOT NULL,

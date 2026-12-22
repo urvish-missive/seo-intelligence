@@ -2,7 +2,7 @@
 // App pages a member can be limited to. Keys match the frontend's page list.
 
 export const APP_PAGES = [
-  'overview', 'charts', 'insights', 'tracker', 'selected-pages', 'site-tracking', 'clients', 'websites',
+  'overview', 'charts', 'insights', 'tracker', 'selected-pages', 'blog', 'site-tracking', 'clients', 'websites',
   'ai-assistant', 'reports', 'integrations', 'members',
 ];
 
@@ -42,6 +42,7 @@ const PAGE_PERMISSIONS = {
   insights: DATA,
   'selected-pages': DATA,
   tracker: DATA,
+  blog: DATA,
   'site-tracking': DATA,
   clients: DATA,
   websites: DATA,
