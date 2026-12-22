@@ -8,7 +8,8 @@ import prisma from '../../config/database.js';
 import logger from '../../utils/logger.js';
 import { emailService, escapeHtml } from '../email/email.service.js';
 import { NotFoundError, AppError } from '../../middleware/errorHandler.js';
-import { aiSummary, ruleSummary, changeOf, n, pct, pos, shortPage } from './emailSummary.js';
+import { aiSummary, ruleSummary, changeOf, n, pct, pos, secs, shortPage } from './emailSummary.js';
+import { problemPages, trackingData } from './emailTracking.js';
 
 export const ALERT_TYPES = ['country', 'traffic', 'ranking', 'sync'];
 const SEND_HOUR = 9; // reports go out from 09:00 in the client's time zone
@@ -408,12 +409,65 @@ function summaryCard(sum) {
     `<div style="font-size:12px;font-weight:700;color:${BLUE};text-transform:uppercase;letter-spacing:.08em;">${sum.source === 'ai' ? '✦ AI summary' : 'Summary'}</div>
      <div class="sum-head" style="font-size:18px;font-weight:700;color:#0f172a;margin:6px 0 14px;line-height:1.4;">${escapeHtml(sum.headline)}</div>
      ${cols.length ? columns(cols, { minWidth: 220, spacing: 20 }) : ''}
-     ${sum.source === 'ai' ? '<div style="font-size:11px;color:#94a3b8;margin-top:4px;">Written by AI from this report’s Google data. Sentences that don’t match the data are removed.</div>' : ''}`,
+     ${sum.source === 'ai' ? '<div style="font-size:11px;color:#94a3b8;margin-top:4px;">Written by AI from the data in this report. Sentences that don’t match the data are removed.</div>' : ''}`,
     'border-left:4px solid #2563eb;'
   );
 }
 
 /** Build the overview email for a client and period (no sending). */
+/** Missive's own tracking for one website: what visitors did there. */
+function trackingSection(s) {
+  const t = s.tracking;
+  const was = t.comparable ? t.prev : {};
+  let out = '';
+  if (!t.comparable) {
+    const text = t.lastDate < t.range[1] ? `The last visit was recorded on ${t.lastDate}, so these totals may not be complete.` : `Tracking started on ${t.firstDate}, so there is no full previous period to compare with yet.`;
+    out += `<div style="font-size:13px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 12px;margin-bottom:12px;">${escapeHtml(text)}</div>`;
+  }
+  const rate = (v) => (v === null || v === undefined ? '—' : `${v}%`);
+  out += columns(
+    [
+      kpi('Visitors', n(t.cur.visitors), t.cur.visitors, was.visitors),
+      kpi('Forms sent', n(t.cur.forms), t.cur.forms, was.forms),
+      kpi('Call / email clicks', n(t.cur.contacts), t.cur.contacts, was.contacts),
+      kpi('Visits with an enquiry', rate(t.cur.conversionRate), t.cur.conversionRate, was.conversionRate),
+    ],
+    { minWidth: 150, half: true }
+  );
+  out += columns(
+    [
+      kpi('Visits', n(t.cur.sessions), t.cur.sessions, was.sessions),
+      kpi('Active time per visit', secs(t.cur.avgEngagedSec), t.cur.avgEngagedSec, was.avgEngagedSec),
+      kpi('Pages per visit', t.cur.pagesPerSession ?? '—', t.cur.pagesPerSession, was.pagesPerSession),
+      kpi('Left quickly', rate(t.cur.bounceRate), t.cur.bounceRate, was.bounceRate, true),
+    ],
+    { minWidth: 150, half: true }
+  );
+  out += gap(4);
+  out += columns(
+    [
+      rankChart('Where visitors came from', t.channels.slice(0, 5).map((c) => ({ label: c.name, value: c.visits })), '#0d9488', 'visits'),
+      rankChart('Most viewed pages', t.pages.slice(0, 5).map((p) => ({ label: p.path, value: p.pageviews })), '#0d9488', 'views'),
+    ],
+    { minWidth: 300, spacing: 16 }
+  );
+  const enquiries = t.landingPages.filter((p) => p.converted > 0).sort((a, b) => b.converted - a.converted).slice(0, 5);
+  const problems = problemPages(t);
+  const line = (html) => `<div style="font-size:13px;line-height:1.5;color:#334155;margin-top:8px;">${html}</div>`;
+  const health = [
+    ...problems.map((p) => line(`<strong>${escapeHtml(p.path)}</strong>: ${[p.rageClicks >= 3 && `${n(p.rageClicks)} bursts of repeated clicks`, p.errors > 0 && `${n(p.errors)} script errors`].filter(Boolean).join(', ')}`)),
+    ...(t.speed.lcpMs === null ? [] : [line(`Main content appears in <strong>${(t.speed.lcpMs / 1000).toFixed(1)} s</strong> on average (Google recommends 2.5 s or less).`)]),
+  ];
+  out += columns(
+    [
+      rankChart('First pages of visits that led to an enquiry', enquiries.map((p) => ({ label: p.name, value: p.converted })), GREEN, 'visits'),
+      card(heading('Website health', 'Where visitors ran into trouble') + (problems.length ? '' : line('No pages with repeated clicks or many errors.')) + health.join('')),
+    ],
+    { minWidth: 300, spacing: 16 }
+  );
+  return out;
+}
+
 export async function buildReport(workspaceId, clientId, period, today = null, { ai = true, patient = false } = {}) {
   const client = await loadClient(workspaceId, clientId);
   const now = today || localNow(client.timezone).date;
@@ -424,16 +478,17 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
 
   const sites = [];
   for (const w of websites) {
-    const [cur, prev, countries, pages, series, compare] = await Promise.all([
+    const [cur, prev, countries, pages, series, compare, tracking] = await Promise.all([
       websiteNumbers(w.id, r.cur),
       websiteNumbers(w.id, r.prev),
       topCountries(w.id, r.cur),
       topPages(w.id, r.cur),
       dailySeries(w.id, chartFrom, r.cur[1]),
       comparable(w.id, r.cur, r.prev),
+      trackingData(workspaceId, w.id, r.cur, r.prev),
     ]);
     const detail = ai ? await summaryDetail(w.id, r.cur, r.prev, cur, prev) : {};
-    sites.push({ ...w, cur, prev, countries, pages, series, compare, ...detail });
+    sites.push({ ...w, cur, prev, countries, pages, series, compare, tracking, ...detail });
   }
 
   const sum = (ai && (await aiSummary(workspaceId, client.name, r.label, sites, { patient }))) || ruleSummary(sites, r.label);
@@ -492,9 +547,20 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
     body += gap(28);
   }
 
+  const tracked = sites.filter((s) => s.tracking);
+  if (tracked.length) {
+    body += `<div class="site-name" style="font-size:20px;font-weight:800;color:#0f172a;margin:8px 0 2px;">Missive tracking</div><div style="font-size:13px;color:#64748b;margin-bottom:12px;">What visitors did on the website, measured by our own tracking. Totals can differ from Google Analytics, which counts visits in its own way.</div>`;
+    for (const s of tracked) {
+      if (sites.length > 1) body += `<div style="font-size:15px;font-weight:700;color:#0f172a;margin:4px 0 10px;">${escapeHtml(s.name)}</div>`;
+      s.tracking.range = r.cur;
+      body += trackingSection(s) + gap(20);
+    }
+  }
+
   const lines = [`${r.label} overview for ${client.name}: ${rangeText(r.cur)} vs ${rangeText(r.prev)}`, '', sum.headline, ...sum.wins.map((x) => `+ ${x}`), ...sum.watch.map((x) => `- ${x}`), ...sum.actions.map((x) => `> ${x}`), ''];
   const was = (ok, v) => (ok ? `prev ${n(v)}` : 'not compared: data incomplete');
   for (const s of sites) lines.push(`${s.name}: sessions ${n(s.cur.sessions)} (${was(s.compare.ga, s.prev.sessions)}), clicks ${n(s.cur.clicks)} (${was(s.compare.gsc, s.prev.clicks)})`);
+  for (const { name, tracking: t } of tracked) lines.push(`${name} (Missive tracking): visitors ${n(t.cur.visitors)}, visits ${n(t.cur.sessions)}, forms sent ${n(t.cur.forms)}, call / email clicks ${n(t.cur.contacts)}`);
 
   return {
     subject: `${r.label} SEO overview — ${client.name} (${rangeText(r.cur)})`,

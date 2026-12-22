@@ -6,6 +6,7 @@ import { GeminiService, geminiService } from '../../src/modules/ai/services/gemi
 import { ollamaService } from '../../src/modules/ai/services/ollama.service.js';
 import { aiChatService } from '../../src/modules/ai/services/ai-chat.service.js';
 import { aiSummary, buildFacts, checkSummary, problemWith, ruleSummary } from '../../src/modules/notifications/emailSummary.js';
+import { isContactPage, problemPages, standouts } from '../../src/modules/notifications/emailTracking.js';
 import { biggestMoves, sameCoverage, sourceName } from '../../src/modules/notifications/notification.service.js';
 import logger from '../../src/utils/logger.js';
 
@@ -169,6 +170,49 @@ describe('Facts', () => {
     expect(sameCoverage(cur, prev, 80, 75)).toBe(true);
     expect(sameCoverage(cur, new Map(), 80, 75)).toBe(false);
     expect(sameCoverage(new Map([['x', 218]]), new Map([['x', 137]]), 359, 359)).toBe(false);
+  });
+});
+
+describe('Missive tracking and insights', () => {
+  const base = { hasGa: true, hasGsc: false, sessions: 0, organicSessions: 0, conversions: 0, clicks: 0, impressions: 0, ctr: null, position: null };
+  const totals = { visitors: 300, forms: 40, contacts: 2, purchases: 0, sessions: 400, conversionRate: 10 };
+  const tracking = {
+    cur: totals,
+    prev: { ...totals, visitors: 200 },
+    comparable: true,
+    channels: [{ name: 'Organic Search', visits: 200, converted: 32 }, { name: 'Paid Search', visits: 200, converted: 8 }],
+    landingPages: [{ name: '/contact/', visits: 80, converted: 40 }, { name: '/', visits: 320, converted: 0 }],
+    pages: [{ path: '/pricing/', pageviews: 100, rageClicks: 6, errors: 0 }, { path: '/', pageviews: 1000, rageClicks: 0, errors: 6 }],
+    speed: { samples: 100, lcpMs: 3100 },
+  };
+  const texts = (s) => buildFacts([{ name: 'Example', countries: [], pages: [], ...s }]);
+
+  it('adds what visitors did, with what works and what does not', () => {
+    const facts = texts({ cur: { ...base, hasGa: false }, prev: base, tracking });
+    const find = (part) => facts.find((f) => f.text.includes(part));
+    expect(find('Missive tracking: visitors')).toMatchObject({ dir: 'good', text: expect.stringContaining('up 50.0% from 200') });
+    expect(find('channel Organic Search')).toMatchObject({ dir: 'good', text: expect.stringContaining('32 of 200 visits') });
+    expect(find('channel Paid Search').dir).toBe('chance');
+    expect(find('/pricing/').text).toContain('6 bursts');
+    expect(find('3.1 seconds')).toBeTruthy();
+    expect(find('/contact/')).toBeUndefined();
+  });
+
+  it('does not compare tracking that started part-way through', () => {
+    const facts = texts({ cur: { ...base, hasGa: false }, prev: base, tracking: { ...tracking, comparable: false } });
+    expect(facts.find((f) => f.text.includes('tracking: visitors'))).toMatchObject({ dir: null, text: 'Example: Missive tracking: visitors 300' });
+  });
+
+  it('reads growth without SEO as a mixed result', () => {
+    const f = texts({ cur: { ...base, sessions: 4259, organicSessions: 547 }, prev: { ...base, sessions: 2974, organicSessions: 773 } }).find((x) => x.dir === 'mixed');
+    expect(f.text).toContain('12.8% of all sessions came from organic search, down from 26.0%');
+  });
+
+  it('only reports gaps that are unlikely to be chance', () => {
+    expect(standouts([{ name: 'a', visits: 20, converted: 0 }, { name: 'b', visits: 20, converted: 4 }])).toMatchObject({ strong: null, weak: null });
+    expect(problemPages(tracking)).toEqual([{ path: '/pricing/', rageClicks: 6, errors: 0 }]);
+    expect(isContactPage('/contact-us/')).toBe(true);
+    expect(isContactPage('/pricing/')).toBe(false);
   });
 });
 
