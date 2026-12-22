@@ -1967,7 +1967,7 @@ model ClientNotificationSetting {
   weeklyReport   Boolean  @default(false)
   monthlyReport  Boolean  @default(false)
   alertsEnabled  Boolean  @default(false)
-  alertTypes     String?  @db.Text // JSON array: country, traffic, ranking, sync
+  alertTypes     String?  @db.Text // JSON array: traffic, country, pages
   lastDailyFor   String?  @db.VarChar(10)
   lastWeeklyFor  String?  @db.VarChar(10)
   lastMonthlyFor String?  @db.VarChar(7)

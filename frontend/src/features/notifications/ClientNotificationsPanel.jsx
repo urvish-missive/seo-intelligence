@@ -18,10 +18,9 @@ const REPORTS = [
   { key: 'monthlyReport', period: 'monthly', label: 'Monthly', when: 'On the 1st: last month vs the month before.' },
 ];
 const ALERTS = [
-  { key: 'country', label: 'New or surging country', hint: 'Visitors from a country that rarely sends traffic, or 4× its usual level.' },
-  { key: 'traffic', label: 'Traffic spike or drop', hint: 'Sessions or search clicks up 60%+ or down 40%+ against the last 14 days.' },
-  { key: 'ranking', label: 'Ranking / CTR drop', hint: 'Average Google position 3+ places worse, or click-through rate down 40%+.' },
-  { key: 'sync', label: 'Sync failures', hint: 'A Google Analytics, Search Console, Bing or Clarity sync failed.' },
+  { key: 'traffic', label: 'Sudden traffic drop or rise', hint: 'Half the usual level or less, or double or more. Checked in Google Analytics, Search Console, Bing, Clarity and Missive tracking.' },
+  { key: 'country', label: 'Sudden traffic from a country', hint: '30+ visits (or 20+ Google clicks) in a day, and at least 4× what that country usually sends.' },
+  { key: 'pages', label: 'Important page changed, broken or deleted', hint: 'The 10 pages with the most traffic are opened every hour. Also warns when one suddenly loses its traffic or fills with errors.' },
 ];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -230,7 +229,7 @@ export default function ClientNotificationsPanel({ workspaceId, clientId }) {
           <div className="flex-1">
             <h3 className="text-sm font-semibold text-surface-900 flex items-center gap-2"><Siren className="w-4 h-4 text-rose-600" /> Email alerts</h3>
             <p className="text-xs text-surface-500 mt-0.5">
-              Checked every hour against the latest synced data (Google data arrives about once every 12 hours, usually a day behind). Each change is emailed once.
+              Only for critical events, checked every hour. Each one is emailed once. Page problems show up within about an hour or two; traffic changes depend on when Google, Bing and Clarity data arrives (1–3 days).
             </p>
           </div>
           <button type="button" className="btn-secondary btn-sm" disabled={checking} onClick={doCheck}>{checking ? 'Checking…' : 'Check now'}</button>
@@ -256,7 +255,7 @@ export default function ClientNotificationsPanel({ workspaceId, clientId }) {
           <div className="p-3 rounded-lg bg-surface-50 border border-surface-200 text-xs text-surface-700">
             {alertCheck.alerts.length ? (
               <>
-                <div className="font-medium mb-1">{alertCheck.alerts.length} new alert(s) right now (not sent by this check):</div>
+                <div className="font-medium mb-1">{alertCheck.alerts.length} critical alert(s) right now (not sent by this check):</div>
                 <ul className="list-disc pl-4 space-y-0.5">
                   {alertCheck.alerts.map((a) => (
                     <li key={a.key}><strong>{a.websiteName}:</strong> {a.text}</li>
@@ -264,7 +263,7 @@ export default function ClientNotificationsPanel({ workspaceId, clientId }) {
                 </ul>
               </>
             ) : (
-              'Nothing unusual in the latest data.'
+              'Nothing critical right now.'
             )}
           </div>
         )}

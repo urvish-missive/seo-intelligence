@@ -143,6 +143,17 @@ const TABLES = [
     INDEX site_events_site_ts_idx (websiteId, ts),
     PRIMARY KEY (id)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  // Alerts: how each important page looked at the last check (modules/notifications/pageWatch.js)
+  `CREATE TABLE IF NOT EXISTS page_watch (
+    websiteId VARCHAR(191) NOT NULL,
+    pageId CHAR(16) NOT NULL,
+    url VARCHAR(2048) NOT NULL,
+    snapshot TEXT NULL,
+    state VARCHAR(20) NOT NULL DEFAULT 'ok',
+    fails INT NOT NULL DEFAULT 0,
+    updatedAt DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (websiteId, pageId)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
 ];
 
 export async function applySchemaUpgrades() {

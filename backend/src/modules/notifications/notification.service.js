@@ -1,6 +1,6 @@
 // backend/src/modules/notifications/notification.service.js
 // Per-client email: daily / weekly / monthly overview reports and alerts
-// (country surges, traffic spikes or drops, ranking / CTR drops, sync failures).
+// (critical events only: see criticalAlerts.js).
 // One email per client. A scheduler checks every hour what is due.
 
 import { randomUUID } from 'node:crypto';
@@ -10,25 +10,11 @@ import { emailService, escapeHtml } from '../email/email.service.js';
 import { NotFoundError, AppError } from '../../middleware/errorHandler.js';
 import { aiSummary, ruleSummary, changeOf, n, pct, pos, secs, shortPage } from './emailSummary.js';
 import { problemPages, trackingData } from './emailTracking.js';
+import { ALERT_TYPES, currentAlertTypes, detectCriticalAlerts } from './criticalAlerts.js';
 
-export const ALERT_TYPES = ['country', 'traffic', 'ranking', 'sync'];
+export { ALERT_TYPES };
+const REPEAT_DAYS = 7; // the same kind of alert for a website is not sent again within a week
 const SEND_HOUR = 9; // reports go out from 09:00 in the client's time zone
-
-// ── Thresholds (kept modest so alerts mean something) ────────────────────────
-const T = {
-  baselineDays: 14,
-  trafficMinAvg: 20, // ignore tiny sites
-  trafficUp: 0.6, // +60 %
-  trafficDown: 0.4, // -40 %
-  countryMinSessions: 15,
-  countryNewAvg: 2, // "new" country: under 2 sessions a day before
-  countrySurge: 4, // 4x its usual level
-  positionWorse: 3, // average position worse by 3+
-  positionMinImpr: 100,
-  ctrDrop: 0.4, // CTR down 40 %+
-  ctrMinImpr: 200,
-  maxDataAgeDays: 5, // don't alert on old data
-};
 
 // ── Dates (data dates are 'YYYY-MM-DD' strings) ─────────────────────────────
 const pad = (n) => String(n).padStart(2, '0');
@@ -93,7 +79,7 @@ function present(row, client) {
     weeklyReport: Boolean(row?.weeklyReport),
     monthlyReport: Boolean(row?.monthlyReport),
     alertsEnabled: Boolean(row?.alertsEnabled),
-    alertTypes: row ? parseList(row.alertTypes, ALERT_TYPES) : ALERT_TYPES,
+    alertTypes: row ? currentAlertTypes(parseList(row.alertTypes, ALERT_TYPES)) : ALERT_TYPES,
     lastSent: { daily: row?.lastDailyFor || null, weekly: row?.lastWeeklyFor || null, monthly: row?.lastMonthlyFor || null },
   };
 }
@@ -573,111 +559,53 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
 }
 
 // ── Alerts ──────────────────────────────────────────────────────────────────
-async function detectWebsiteAlerts(website, types, today) {
-  const found = [];
-  const oldest = addDays(today, -T.maxDataAgeDays);
+const TYPE_LABEL = { traffic: 'Traffic', country: 'Country', pages: 'Important page' };
 
-  if (types.includes('traffic') || types.includes('country')) {
-    const latest = await prisma.gA4DailyMetric.findFirst({ where: { websiteId: website.id, date: { lt: today } }, orderBy: { date: 'desc' }, select: { date: true, sessions: true } });
-    if (latest && latest.date >= oldest) {
-      const D = latest.date;
-      const base = [addDays(D, -T.baselineDays), addDays(D, -1)];
-      if (types.includes('traffic')) {
-        const agg = await prisma.gA4DailyMetric.aggregate({ where: { websiteId: website.id, date: { gte: base[0], lte: base[1] } }, _avg: { sessions: true }, _count: true });
-        const avg = agg._avg.sessions || 0;
-        if (agg._count >= 7 && avg >= T.trafficMinAvg) {
-          const ch = (latest.sessions - avg) / avg;
-          if (ch >= T.trafficUp || ch <= -T.trafficDown) {
-            found.push({ type: 'traffic', key: `traffic:${website.id}:${D}`, text: `Sessions ${ch > 0 ? 'jumped' : 'dropped'} ${Math.abs(ch * 100).toFixed(0)}% on ${D}: ${n(latest.sessions)} vs a usual ${n(avg)} a day.` });
-          }
-        }
-      }
-      if (types.includes('country')) {
-        const [day, before] = await Promise.all([
-          prisma.gA4CountryMetric.findMany({ where: { websiteId: website.id, date: D, sessions: { gte: T.countryMinSessions } }, select: { country: true, sessions: true } }),
-          prisma.gA4CountryMetric.groupBy({ by: ['country'], where: { websiteId: website.id, date: { gte: base[0], lte: base[1] } }, _sum: { sessions: true } }),
-        ]);
-        const usual = new Map(before.map((b) => [b.country, (b._sum.sessions || 0) / T.baselineDays]));
-        for (const c of day) {
-          const avg = usual.get(c.country) || 0;
-          if (avg < T.countryNewAvg) {
-            found.push({ type: 'country', key: `country:${website.id}:${D}:${c.country}`, text: `New traffic from ${c.country} on ${D}: ${n(c.sessions)} sessions (usually under ${T.countryNewAvg} a day).` });
-          } else if (c.sessions >= avg * T.countrySurge) {
-            found.push({ type: 'country', key: `country:${website.id}:${D}:${c.country}`, text: `Traffic from ${c.country} surged on ${D}: ${n(c.sessions)} sessions vs a usual ${n(avg)} a day.` });
-          }
-        }
-      }
-    }
-  }
-
-  if (types.includes('traffic') || types.includes('ranking')) {
-    const latest = await prisma.gSCDailyMetric.findFirst({ where: { websiteId: website.id, date: { lt: today } }, orderBy: { date: 'desc' } });
-    if (latest && latest.date >= addDays(today, -T.maxDataAgeDays - 3)) {
-      const D = latest.date;
-      const rows = await prisma.gSCDailyMetric.findMany({ where: { websiteId: website.id, date: { gte: addDays(D, -T.baselineDays), lte: addDays(D, -1) } } });
-      if (rows.length >= 7) {
-        const avgClicks = rows.reduce((a, r) => a + r.clicks, 0) / rows.length;
-        const impr = rows.reduce((a, r) => a + r.impressions, 0);
-        const avgPos = impr ? rows.reduce((a, r) => a + r.avgPosition * r.impressions, 0) / impr : null;
-        const avgCtr = impr ? rows.reduce((a, r) => a + r.clicks, 0) / impr : null;
-        if (types.includes('traffic') && avgClicks >= T.trafficMinAvg) {
-          const ch = (latest.clicks - avgClicks) / avgClicks;
-          if (ch >= T.trafficUp || ch <= -T.trafficDown) {
-            found.push({ type: 'traffic', key: `gsc-clicks:${website.id}:${D}`, text: `Search clicks ${ch > 0 ? 'jumped' : 'dropped'} ${Math.abs(ch * 100).toFixed(0)}% on ${D}: ${n(latest.clicks)} vs a usual ${n(avgClicks)} a day.` });
-          }
-        }
-        if (types.includes('ranking')) {
-          if (avgPos !== null && latest.impressions >= T.positionMinImpr && latest.avgPosition - avgPos >= T.positionWorse) {
-            found.push({ type: 'ranking', key: `position:${website.id}:${D}`, text: `Average Google position fell to ${pos(latest.avgPosition)} on ${D} (usually ${pos(avgPos)}).` });
-          }
-          if (avgCtr && latest.impressions >= T.ctrMinImpr && latest.ctr <= avgCtr * (1 - T.ctrDrop)) {
-            found.push({ type: 'ranking', key: `ctr:${website.id}:${D}`, text: `Click-through rate dropped to ${pct(latest.ctr)} on ${D} (usually ${pct(avgCtr)}).` });
-          }
-        }
-      }
-    }
-  }
-
-  if (types.includes('sync')) {
-    const failed = await prisma.syncJob.findMany({
-      where: { websiteId: website.id, status: 'FAILED', updatedAt: { gte: new Date(Date.now() - 48 * 3600 * 1000) } },
-      select: { id: true, provider: true, error: true },
-      take: 5,
-    });
-    for (const j of failed) {
-      found.push({ type: 'sync', key: `sync:${j.id}`, text: `${j.provider || 'Data'} sync failed${j.error ? `: ${String(j.error).slice(0, 160)}` : '.'}` });
-    }
-  }
-
-  return found.map((a) => ({ ...a, websiteId: website.id, websiteName: website.name }));
+/** Alerts not sent before. Traffic alerts of one kind also wait REPEAT_DAYS, as one event shows up in several sources on different days. */
+async function onlyNew(alerts) {
+  const isKnown = await Promise.all(
+    alerts.map((a) =>
+      prisma.alertLog.findFirst({
+        where: a.group ? { websiteId: a.websiteId, alertKey: { startsWith: `${a.group}:` }, sentAt: { gte: new Date(Date.now() - REPEAT_DAYS * 86400000) } } : { alertKey: a.key },
+        select: { id: true },
+      })
+    )
+  );
+  return { fresh: alerts.filter((_, i) => !isKnown[i]), known: alerts.filter((_, i) => isKnown[i]) };
 }
-
-const TYPE_LABEL = { country: 'Country traffic', traffic: 'Traffic change', ranking: 'Ranking / CTR', sync: 'Sync failure' };
 
 /** Find new alerts for a client; email them (unless dryRun) and remember them. */
 export async function runClientAlerts(setting, client, { dryRun = false } = {}) {
-  const types = parseList(setting.alertTypes, ALERT_TYPES);
+  const types = currentAlertTypes(parseList(setting.alertTypes, ALERT_TYPES));
   const today = localNow(client.timezone).date;
-  const websites = await prisma.website.findMany({ where: { clientId: client.id, status: 'ACTIVE' }, select: { id: true, name: true } });
+  const websites = await prisma.website.findMany({ where: { clientId: client.id, status: 'ACTIVE' }, select: { id: true, name: true, domain: true } });
   let alerts = [];
-  for (const w of websites) alerts.push(...(await detectWebsiteAlerts(w, types, today)));
+  for (const w of websites) {
+    try {
+      alerts.push(...(await detectCriticalAlerts(w, types, today, { dryRun })));
+    } catch (err) {
+      if (dryRun) throw err;
+      logger.warn(`[Notifications] alert check for ${w.name} failed: ${err.message}`);
+    }
+  }
   if (!alerts.length) return { alerts: [], sent: false };
 
-  const known = new Set((await prisma.alertLog.findMany({ where: { alertKey: { in: alerts.map((a) => a.key) } }, select: { alertKey: true } })).map((a) => a.alertKey));
-  alerts = alerts.filter((a) => !known.has(a.key));
-  if (!alerts.length || dryRun) return { alerts, sent: false };
+  const { fresh, known } = await onlyNew(alerts);
+  if (!dryRun) for (const a of known) await a.save?.();
+  alerts = fresh.sort((a, b) => a.level - b.level);
+  if (!alerts.length || dryRun) return { alerts: alerts.map(({ key, type, text, websiteName }) => ({ key, type, text, websiteName })), sent: false };
 
   const recipients = parseList(setting.recipients);
   if (!recipients.length) return { alerts, sent: false };
 
-  const body = `<p style="margin:0 0 12px;font-size:14px;">${alerts.length} new alert${alerts.length === 1 ? '' : 's'} for <strong>${escapeHtml(client.name)}</strong>:</p>
+  const body = `<p style="margin:0 0 12px;font-size:14px;">${alerts.length === 1 ? 'Something needs' : `${alerts.length} things need`} your attention on <strong>${escapeHtml(client.name)}</strong>:</p>
   <table style="border-collapse:collapse;width:100%;"><tr><th style="${th}">Website</th><th style="${th}">Type</th><th style="${th}">What happened</th></tr>${alerts
     .map((a) => `<tr><td style="${td}">${escapeHtml(a.websiteName)}</td><td style="${td}white-space:nowrap;">${TYPE_LABEL[a.type]}</td><td style="${td}">${escapeHtml(a.text)}</td></tr>`)
     .join('')}</table>`;
   const res = await emailService.sendHtmlEmail({
     workspaceId: client.workspaceId,
     to: recipients.join(', '),
-    subject: `Alert: ${alerts.length} change${alerts.length === 1 ? '' : 's'} on ${client.name}`,
+    subject: `Critical alert — ${client.name}: ${alerts[0].text.split(/[.:](?:\s|$)/)[0]}${alerts.length > 1 ? ` (+${alerts.length - 1} more)` : ''}`,
     html: shell(`Alerts — ${client.name}`, `${alerts.length} new`, card(body)),
     text: alerts.map((a) => `${a.websiteName} — ${TYPE_LABEL[a.type]}: ${a.text}`).join('\n'),
   });
@@ -686,6 +614,7 @@ export async function runClientAlerts(setting, client, { dryRun = false } = {}) 
       data: alerts.map((a) => ({ clientId: client.id, websiteId: a.websiteId, alertKey: a.key, type: a.type, message: a.text })),
       skipDuplicates: true,
     });
+    for (const a of alerts) await a.save?.();
   }
   return { alerts, sent: res.sent, reason: res.reason };
 }
