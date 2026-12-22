@@ -5,10 +5,16 @@ import axios from 'axios';
 import { GeminiService, geminiService } from '../../src/modules/ai/services/gemini.service.js';
 import { ollamaService } from '../../src/modules/ai/services/ollama.service.js';
 import { aiChatService } from '../../src/modules/ai/services/ai-chat.service.js';
-import { aiSummary } from '../../src/modules/notifications/notification.service.js';
+import { aiSummary, buildFacts, checkSummary, problemWith, ruleSummary } from '../../src/modules/notifications/emailSummary.js';
+import { biggestMoves, sameCoverage, sourceName } from '../../src/modules/notifications/notification.service.js';
 import logger from '../../src/utils/logger.js';
 
-const good = { headline: 'Sessions grew to 120.', wins: ['Sessions rose to 120.'], watch: [], actions: ['Keep going.'] };
+const good = {
+  headline: { text: 'Sessions grew to 120.', facts: ['F2'] },
+  wins: [{ text: 'Sessions rose to 120.', facts: ['F2'] }],
+  watch: [],
+  actions: [{ text: 'Keep checking sessions.', facts: ['F2'] }],
+};
 const reply = (json, status = 'completed') => ({
   data: {
     status,
@@ -47,6 +53,12 @@ describe('Gemini service', () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain('key-one');
   });
 
+  it('tries again once when Gemini is busy', async () => {
+    const post = jest.spyOn(axios, 'post').mockRejectedValueOnce(httpError(503, 'busy')).mockResolvedValueOnce(reply(good));
+    expect((await new GeminiService({ keys: ['key-one'], busyWaitMs: 1 }).generateJson(ask)).json).toEqual(good);
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
   it('shows the reason when Google sends the error as a list', async () => {
     const err = httpError(400, '');
     err.response.data = [{ error: { message: 'API key not valid.' } }];
@@ -73,18 +85,32 @@ describe('Email AI summary', () => {
   });
 
   it('uses Gemini and removes sentences with made-up numbers', async () => {
-    jest.spyOn(geminiService, 'generateJson').mockResolvedValue({ json: { ...good, wins: [...good.wins, 'Revenue hit 98765.'] } });
+    jest.spyOn(geminiService, 'generateJson').mockResolvedValue({ json: { ...good, wins: [...good.wins, { text: 'Revenue hit 98765.', facts: ['F2'] }] } });
     const out = await run();
-    expect(out).toMatchObject({ source: 'ai', headline: good.headline, wins: good.wins });
+    expect(out).toMatchObject({ source: 'ai', headline: 'Sessions grew to 120.', wins: ['Sessions rose to 120.'] });
     expect(ollama).not.toHaveBeenCalled();
   });
 
   it('falls back to Ollama when Gemini fails or its answer fails the fact check', async () => {
     const gemini = jest.spyOn(geminiService, 'generateJson').mockRejectedValueOnce(new Error('down'));
     expect((await run()).source).toBe('ai');
-    gemini.mockResolvedValueOnce({ json: { ...good, headline: 'Up 98765.' } });
-    expect((await run()).headline).toBe(good.headline);
+    gemini.mockResolvedValue({ json: { ...good, wins: [{ text: 'Up 98765.', facts: ['F2'] }] } });
+    expect((await run()).wins).toEqual(['Sessions rose to 120.']);
     expect(ollama).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks Gemini once to correct itself when the headline was wrong', async () => {
+    const gemini = jest.spyOn(geminiService, 'generateJson').mockResolvedValueOnce({ json: { ...good, headline: { text: 'Sessions fell to 120.', facts: ['F2'] } } }).mockResolvedValueOnce({ json: good });
+    expect((await run()).headline).toBe('Sessions grew to 120.');
+    expect(gemini.mock.calls[1][0].input).toContain('says something went down');
+    expect(gemini).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not ask the AI when there is no clear change to describe', async () => {
+    const gemini = jest.spyOn(geminiService, 'generateJson');
+    const same = [{ ...sites[0], prev: nums(120) }];
+    expect(await aiSummary('w1', 'Example Ltd', 'Weekly', same)).toBeNull();
+    expect(gemini).not.toHaveBeenCalled();
   });
 
   it('does not call Gemini without a key', async () => {
@@ -98,5 +124,86 @@ describe('Email AI summary', () => {
     jest.spyOn(geminiService, 'generateJson').mockRejectedValue(new Error('down'));
     ollama.mockRejectedValue(new Error('offline'));
     expect(await run()).toBeNull();
+  });
+});
+
+describe('Facts', () => {
+  const zero = { hasGa: true, hasGsc: true, sessions: 0, organicSessions: 0, conversions: 0, clicks: 0, impressions: 0, ctr: null, position: null };
+  const site = (cur, prev, more = {}) => ({ name: 'Example', cur: { ...zero, ...cur }, prev: { ...zero, ...prev }, countries: [], pages: [], ...more });
+  const find = (s, part) => buildFacts([s]).find((f) => f.text.includes(part));
+
+  it('does not call tiny or very small changes a trend', () => {
+    expect(find(site({ conversions: 0 }, { conversions: 1 }), 'conversions')).toMatchObject({ dir: null, text: expect.stringContaining('too small') });
+    expect(find(site({ sessions: 1010 }, { sessions: 1000 }), 'total sessions').dir).toBe('flat');
+  });
+
+  it('treats a higher position number as worse', () => {
+    const f = find(site({ position: 26 }, { position: 23.2 }), 'average Google position');
+    expect(f.dir).toBe('bad');
+    expect(f.text).toContain('worse than 23.2');
+  });
+
+  it('does not compare a half-synced period', () => {
+    const s = site({ sessions: 249, clicks: 18 }, { sessions: 1130, clicks: 47 }, { compare: { ga: false, gsc: false } });
+    const facts = buildFacts([s]);
+    expect(facts.some((f) => f.dir === 'bad' || f.dir === 'good')).toBe(false);
+    expect(facts.map((f) => f.text).join()).not.toMatch(/down|1,130/);
+    expect(ruleSummary([s], 'Weekly')).toMatchObject({ watch: [], headline: expect.stringContaining('not complete yet') });
+  });
+
+  it('names traffic sources in plain words', () => {
+    expect(sourceName('google', 'cpc')).toBe('Google paid ads');
+    expect(sourceName('google', 'organic')).toBe('Google organic search');
+    expect(sourceName('(direct)', '(none)')).toBe('direct visits');
+  });
+
+  it('says so when there is no data at all', () => {
+    const s = site({ hasGa: false, hasGsc: false }, {}, { compare: { ga: false, gsc: false } });
+    expect(ruleSummary([s], 'Weekly').headline).toContain('no data has been synced');
+  });
+
+  it('finds the biggest moves and skips breakdowns that cover the periods differently', () => {
+    const cur = new Map([['/a', 50], ['/b', 5], ['/c', 21]]);
+    const prev = new Map([['/a', 20], ['/b', 30], ['/c', 20]]);
+    expect(biggestMoves(cur, prev, 4)).toEqual([{ name: '/a', cur: 50, prev: 20 }, { name: '/b', cur: 5, prev: 30 }]);
+    expect(sameCoverage(cur, prev, 80, 75)).toBe(true);
+    expect(sameCoverage(cur, new Map(), 80, 75)).toBe(false);
+    expect(sameCoverage(new Map([['x', 218]]), new Map([['x', 137]]), 359, 359)).toBe(false);
+  });
+});
+
+describe('Fact check', () => {
+  const facts = [
+    { id: 'F1', site: 'Example', dir: 'good', text: 'Example: total sessions 1,200, up 20.0% from 1,000' },
+    { id: 'F2', site: 'Example', dir: 'bad', text: 'Example: Google clicks to the page /pricing/ went down from 60 to 40' },
+    { id: 'F3', site: 'Other', dir: 'bad', text: 'Other: Google clicks for the search "back up tool" went down from 90 to 30' },
+    { id: 'F4', site: 'Example', dir: 'flat', text: 'Example: conversions 50, about the same as the previous period (49)' },
+  ];
+  const check = (text, ids, kind) => problemWith({ text, facts: ids }, kind, facts);
+
+  it('accepts sentences that match their facts', () => {
+    expect(check('Sessions rose 20.0% to 1,200.', ['F1'], 'wins')).toBeNull();
+    expect(check('Sessions rose to 1,200, but clicks to /pricing/ fell to 40.', ['F1', 'F2'], 'headline')).toBeNull();
+    expect(check('Clicks for "back up tool" on Other fell to 30.', ['F3'], 'watch')).toBeNull();
+    expect(check('Review the title of /pricing/ to increase its clicks.', ['F2'], 'actions')).toBeNull();
+  });
+
+  it.each([
+    ['a number from another fact', 'Sessions rose to 40.', ['F1'], 'wins', '40'],
+    ['the wrong direction', 'Sessions fell to 1,200.', ['F1'], 'headline', 'went down'],
+    ['a flat number called a rise', 'Conversions grew to 50.', ['F4'], 'headline', 'went up'],
+    ['bad news listed as good', 'Clicks to /pricing/ are at 40.', ['F2'], 'wins', 'no improvement'],
+    ['a made-up cause', 'Sessions rose to 1,200 thanks to better content.', ['F1'], 'wins', 'cause'],
+    ['a page that is not in its facts', 'Improve /contact/ next.', ['F2'], 'actions', '/contact'],
+    ['a search that is not in its facts', 'Improve the page for "crm".', ['F3'], 'actions', 'crm'],
+    ['the wrong website', 'Other had 1,200 sessions.', ['F1'], 'headline', 'another website'],
+    ['no facts', 'Great week!', [], 'headline', 'does not cite'],
+    ['facts that do not exist', 'Sessions rose.', ['F1', 'F99'], 'wins', 'does not cite'],
+  ])('removes %s', (_, text, ids, kind, reason) => {
+    expect(check(text, ids, kind)).toContain(reason);
+  });
+
+  it('survives a badly shaped answer', () => {
+    expect(checkSummary({ headline: 'text', wins: 'x', watch: [null] }, facts)).toMatchObject({ headline: null, wins: [], watch: [], actions: [] });
   });
 });

@@ -8,9 +8,7 @@ import prisma from '../../config/database.js';
 import logger from '../../utils/logger.js';
 import { emailService, escapeHtml } from '../email/email.service.js';
 import { NotFoundError, AppError } from '../../middleware/errorHandler.js';
-import { geminiService } from '../ai/services/gemini.service.js';
-import { ollamaService } from '../ai/services/ollama.service.js';
-import { aiChatService } from '../ai/services/ai-chat.service.js';
+import { aiSummary, ruleSummary, changeOf, n, pct, pos, shortPage } from './emailSummary.js';
 
 export const ALERT_TYPES = ['country', 'traffic', 'ranking', 'sync'];
 const SEND_HOUR = 9; // reports go out from 09:00 in the client's time zone
@@ -151,19 +149,103 @@ async function topPages(websiteId, [from, to]) {
   return rows.map((r) => ({ page: r.page, clicks: r._sum.clicks || 0, impressions: r._sum.impressions || 0 }));
 }
 
+/**
+ * Whether both periods are fully synced. Google data arrives late, and a half-synced
+ * week next to a full one looks like a big drop that never happened.
+ */
+async function comparable(websiteId, cur, prev) {
+  const q = { where: { websiteId }, _min: { date: true }, _max: { date: true } };
+  const [ga, gsc] = await Promise.all([prisma.gA4DailyMetric.aggregate(q), prisma.gSCDailyMetric.aggregate(q)]);
+  const covers = (r) => Boolean(r._min.date) && r._min.date <= prev[0] && r._max.date >= cur[1];
+  return { ga: covers(ga), gsc: covers(gsc), gaFrom: ga._min.date, gaTo: ga._max.date, gscFrom: gsc._min.date, gscTo: gsc._max.date };
+}
+
+/** "google" + "cpc" → "Google paid ads", in words a client understands. */
+export function sourceName(source, medium) {
+  const from = source === 'google' ? 'Google' : source === 'bing' ? 'Bing' : source;
+  if (source === '(direct)') return 'direct visits';
+  if (/^(cpc|ppc|paid.*)$/i.test(medium)) return `${from} paid ads`;
+  if (medium === 'organic') return `${from} organic search`;
+  if (medium === 'referral') return `links on ${from}`;
+  return source === '(not set)' || medium === '(not set)' ? 'unknown sources' : `${from} (${medium})`;
+}
+
+/** Biggest rises and falls between two periods: Map name → value for each. */
+export function biggestMoves(cur, prev, minChange, take = 2) {
+  const all = [...new Set([...cur.keys(), ...prev.keys()])]
+    .map((name) => ({ name, cur: cur.get(name) || 0, prev: prev.get(name) || 0 }))
+    .filter((x) => Math.abs(x.cur - x.prev) >= minChange)
+    .sort((a, b) => b.cur - b.prev - (a.cur - a.prev));
+  return [...all.filter((x) => x.cur > x.prev).slice(0, take), ...all.filter((x) => x.cur < x.prev).slice(-take).reverse()];
+}
+
+/**
+ * Whether a detailed breakdown covers about the same share of the total in both periods.
+ * Older months can hold no page data, or only the main searches; comparing those with a
+ * full month would show rises that never happened.
+ */
+export function sameCoverage(curMap, prevMap, curTotal, prevTotal) {
+  const share = (map, total) => (total ? [...map.values()].reduce((t, v) => t + v, 0) / total : 0);
+  const a = share(curMap, curTotal);
+  const b = share(prevMap, prevTotal);
+  return a > 0 && b > 0 && Math.min(a, b) / Math.max(a, b) >= 0.75;
+}
+
+/** Which pages, searches and traffic sources moved most (for the summary). */
+async function topMovers(websiteId, cur, prev, now, before) {
+  const dates = ([from, to]) => ({ gte: from, lte: to });
+  const add = (map, key, v) => map.set(key, (map.get(key) || 0) + (v || 0));
+  const load = async (range) => {
+    const where = { websiteId, date: dates(range) };
+    const [pages, queries, sources] = await Promise.all([
+      prisma.gSCPageMetric.groupBy({ by: ['page'], where: { ...where, clicks: { gt: 0 } }, _sum: { clicks: true } }),
+      prisma.gSCQueryMetric.groupBy({ by: ['query'], where: { ...where, clicks: { gt: 0 } }, _sum: { clicks: true } }),
+      prisma.gA4TrafficSourceMetric.groupBy({ by: ['source', 'medium'], where, _sum: { sessions: true } }),
+    ]);
+    const out = { pages: new Map(), queries: new Map(), sources: new Map() };
+    for (const r of pages) add(out.pages, shortPage(r.page), r._sum.clicks);
+    for (const r of queries) add(out.queries, r.query, r._sum.clicks);
+    for (const r of sources) add(out.sources, sourceName(r.source, r.medium), r._sum.sessions);
+    return out;
+  };
+  const [a, b] = await Promise.all([load(cur), load(prev)]);
+  // Ignore tiny moves: at least "min", and 3 % of everything in the previous period
+  const moves = (kind, metric, min) =>
+    sameCoverage(a[kind], b[kind], now[metric], before[metric]) ? biggestMoves(a[kind], b[kind], Math.max(min, before[metric] * 0.03)) : [];
+  return {
+    pages: moves('pages', 'clicks', 4),
+    queries: moves('queries', 'clicks', 3),
+    sources: moves('sources', 'sessions', 10),
+  };
+}
+
+/** Searches where the site already shows often, just below the top results. */
+async function searchOpportunities(websiteId, [from, to]) {
+  const rows = await prisma.$queryRaw`
+    SELECT query AS term, SUM(clicks) AS sumClicks, SUM(impressions) AS sumImpr, SUM(avgPosition * impressions) / SUM(impressions) AS wPos
+    FROM gsc_query_metrics
+    WHERE websiteId = ${websiteId} AND date BETWEEN ${from} AND ${to} AND impressions > 0
+    GROUP BY query
+    HAVING sumImpr >= 50 AND wPos BETWEEN 4 AND 20
+    ORDER BY sumImpr DESC
+    LIMIT 3`;
+  return rows.map((r) => ({ query: r.term, clicks: Number(r.sumClicks), impressions: Number(r.sumImpr), position: Number(r.wPos) }));
+}
+
+/** Extra detail for the summary; the email is still sent if it can't be read. */
+async function summaryDetail(websiteId, cur, prev, now, before) {
+  try {
+    const [movers, opportunities] = await Promise.all([topMovers(websiteId, cur, prev, now, before), searchOpportunities(websiteId, cur)]);
+    return { movers, opportunities };
+  } catch (err) {
+    logger.warn(`[Notifications] summary detail for website ${websiteId} unavailable: ${err.message}`);
+    return {};
+  }
+}
+
 // ── Email building ──────────────────────────────────────────────────────────
 // Email clients don't run scripts and many strip SVG, so charts are drawn with
 // table cells (works in Gmail, Outlook and Apple Mail). Layout is full width.
-const n = (v) => (v === null || v === undefined ? '—' : Math.round(v).toLocaleString('en-IN'));
-const pct = (v) => (v === null || v === undefined ? '—' : `${(v * 100).toFixed(2)}%`);
-const pos = (v) => (v === null || v === undefined ? '—' : v.toFixed(1));
-const shortPage = (url) => {
-  try {
-    return new URL(url).pathname || '/';
-  } catch {
-    return url;
-  }
-};
 const td = 'padding:8px 12px;border-bottom:1px solid #f1f5f9;font-size:13px;';
 const th = 'padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#64748b;text-align:left;';
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
@@ -171,10 +253,6 @@ const BLUE = '#2563eb';
 const GREEN = '#059669';
 const RED = '#dc2626';
 
-function changeOf(cur, prev) {
-  if (cur === null || prev === null || cur === undefined || prev === undefined || prev === 0) return null;
-  return (cur - prev) / Math.abs(prev);
-}
 function chip(cur, prev, lowerIsBetter = false) {
   const ch = changeOf(cur, prev);
   if (ch === null) return '<span style="color:#94a3b8;font-size:12px;">no comparison</span>';
@@ -318,152 +396,6 @@ async function dailySeries(websiteId, from, to) {
   return out;
 }
 
-// ── AI summary (Gemini, or Ollama as backup), checked against the facts ──
-function buildFacts(clientName, periodLabel, sites) {
-  const facts = [];
-  const add = (text) => facts.push({ id: `F${facts.length + 1}`, text });
-  const fmtCh = (c, p) => {
-    const ch = changeOf(c, p);
-    return ch === null ? 'no previous data' : `${ch > 0 ? 'up' : 'down'} ${Math.abs(ch * 100).toFixed(1)}%`;
-  };
-  for (const s of sites) {
-    const { cur, prev } = s;
-    if (cur.hasGa) {
-      add(`${s.name}: sessions ${n(cur.sessions)} (${fmtCh(cur.sessions, prev.sessions)} from ${n(prev.sessions)})`);
-      add(`${s.name}: organic sessions ${n(cur.organicSessions)} (${fmtCh(cur.organicSessions, prev.organicSessions)})`);
-      add(`${s.name}: conversions ${n(cur.conversions)} (${fmtCh(cur.conversions, prev.conversions)} from ${n(prev.conversions)})`);
-    }
-    if (cur.hasGsc) {
-      add(`${s.name}: Google search clicks ${n(cur.clicks)} (${fmtCh(cur.clicks, prev.clicks)} from ${n(prev.clicks)})`);
-      add(`${s.name}: impressions ${n(cur.impressions)} (${fmtCh(cur.impressions, prev.impressions)})`);
-      if (cur.position !== null && prev.position !== null) add(`${s.name}: average Google position ${pos(cur.position)} (was ${pos(prev.position)}; lower is better)`);
-    }
-    if (s.countries[0]) add(`${s.name}: top country ${s.countries[0].country} with ${n(s.countries[0].sessions)} sessions`);
-    if (s.pages[0]) add(`${s.name}: top page ${shortPage(s.pages[0].page)} with ${n(s.pages[0].clicks)} search clicks`);
-  }
-  return facts;
-}
-
-const numbersIn = (text) => (String(text).match(/\d[\d,]*(?:\.\d+)?/g) || []).map((x) => x.replace(/,/g, ''));
-
-/** Drop any AI sentence that uses a number the facts don't contain. */
-function keepTrue(list, facts) {
-  const known = new Set(facts.flatMap((f) => numbersIn(f.text)));
-  return (Array.isArray(list) ? list : [])
-    .map((s) => String(s || '').replace(/\s*\[F\d+\](\[F\d+\])*/g, '').trim())
-    .filter((s) => s && s.length < 400 && numbersIn(s).every((x) => known.has(x)));
-}
-
-function ruleSummary(sites, periodLabel) {
-  const wins = [];
-  const watch = [];
-  for (const s of sites) {
-    const items = [
-      ['sessions', 'Sessions', s.cur.sessions, s.prev.sessions, s.cur.hasGa],
-      ['clicks', 'Google search clicks', s.cur.clicks, s.prev.clicks, s.cur.hasGsc],
-      ['conversions', 'Conversions', s.cur.conversions, s.prev.conversions, s.cur.hasGa],
-      ['impressions', 'Impressions', s.cur.impressions, s.prev.impressions, s.cur.hasGsc],
-    ];
-    for (const [, label, c, p, has] of items) {
-      const ch = has ? changeOf(c, p) : null;
-      if (ch === null || Math.abs(ch) < 0.1) continue;
-      const line = `${label} on ${s.name} ${ch > 0 ? 'rose' : 'fell'} ${Math.abs(ch * 100).toFixed(1)}% to ${n(c)}.`;
-      (ch > 0 ? wins : watch).push(line);
-    }
-    if (s.cur.position !== null && s.prev.position !== null && Math.abs(s.cur.position - s.prev.position) >= 0.5) {
-      const better = s.cur.position < s.prev.position;
-      (better ? wins : watch).push(`Average Google position on ${s.name} ${better ? 'improved' : 'slipped'} from ${pos(s.prev.position)} to ${pos(s.cur.position)}.`);
-    }
-  }
-  const headline = wins.length || watch.length
-    ? `${periodLabel} period: ${wins.length} improvement${wins.length === 1 ? '' : 's'} and ${watch.length} thing${watch.length === 1 ? '' : 's'} to watch.`
-    : `${periodLabel} period: numbers held steady against the previous period.`;
-  return { headline, wins: wins.slice(0, 5), watch: watch.slice(0, 5), actions: [], source: 'rules' };
-}
-
-const SUMMARY_SCHEMA = {
-  type: 'object',
-  properties: {
-    headline: { type: 'string' },
-    wins: { type: 'array', items: { type: 'string' } },
-    watch: { type: 'array', items: { type: 'string' } },
-    actions: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['headline', 'wins', 'watch', 'actions'],
-};
-
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-
-/** Run fn; for scheduled emails (patient), try once more after 20 s if it fails. */
-async function withRetry(fn, patient, label) {
-  try {
-    return await fn();
-  } catch (first) {
-    if (!patient) throw first;
-    logger.info(`[Notifications] ${label} summary: first try failed (${first.message}); trying again in 20 s`);
-    await pause(20000);
-    return fn();
-  }
-}
-
-/** Keep only sentences backed by the facts; null if too little is left to use. */
-function checkedSummary(json, facts) {
-  const list = (items) => keepTrue(items, facts).slice(0, 4);
-  const out = { headline: keepTrue([json?.headline], facts)[0], wins: list(json?.wins), watch: list(json?.watch), actions: list(json?.actions), source: 'ai' };
-  return out.headline && (out.wins.length || out.watch.length) ? out : null;
-}
-
-/** Gemini when a key is set, then Ollama. Null means: use the standard summary. */
-export async function aiSummary(workspaceId, clientName, periodLabel, sites, { patient = false } = {}) {
-  const facts = buildFacts(clientName, periodLabel, sites);
-  if (!facts.length) return null;
-  const system = [
-    `You write the summary at the top of a ${periodLabel.toLowerCase()} SEO email for the client "${clientName}".`,
-    'Write in plain, friendly business English for a marketing manager.',
-    'Use ONLY the numbered facts. Copy numbers exactly. Do not calculate or invent numbers.',
-    'Return JSON only: {"headline": "one sentence", "wins": ["..."], "watch": ["..."], "actions": ["..."]}',
-    'wins = good news (2-4), watch = drops or risks (0-4), actions = practical next steps that follow from the facts (2-4). One short sentence each.',
-  ].join('\n');
-  const input = `FACTS:\n${facts.map((f) => `${f.id}: ${f.text}`).join('\n')}`;
-  const started = Date.now();
-
-  const askGemini = async () => {
-    const res = await withRetry(
-      () => geminiService.generateJson({ system, input, schema: SUMMARY_SCHEMA, timeout: patient ? 60000 : 20000 }),
-      patient,
-      'Gemini'
-    );
-    logger.info(`[Notifications] Gemini summary for ${clientName}: ${res.model}, ${res.inputTokens} tokens in, ${res.outputTokens} out`);
-    return res.json;
-  };
-
-  const askOllama = async () => {
-    const opts = await aiChatService.resolveModelOptions(workspaceId);
-    // The AI may run on another, slower machine. Scheduled emails wait longer
-    // (OLLAMA_EMAIL_TIMEOUT_MS, default 3 minutes) and try twice; a Preview or
-    // Send now click tries once, within 90 s in total so the page doesn't time out.
-    const limit = patient ? Number(process.env.OLLAMA_EMAIL_TIMEOUT_MS) || 180000 : Math.max(90000 - (Date.now() - started), 1000);
-    const messages = [
-      { role: 'system', content: system },
-      { role: 'user', content: input },
-    ];
-    const res = await withRetry(() => ollamaService.chat(messages, { ...opts, format: 'json', temperature: 0.2, timeout: limit }), patient, 'Ollama');
-    return JSON.parse(res.content || '{}');
-  };
-
-  const providers = [...(geminiService.isConfigured() ? [['Gemini', askGemini]] : []), ['Ollama', askOllama]];
-  for (const [name, ask] of providers) {
-    try {
-      const out = checkedSummary(await ask(), facts);
-      if (out) return { ...out, writtenBy: name };
-      logger.warn(`[Notifications] ${name} summary for ${clientName} did not pass the fact check`);
-    } catch (err) {
-      logger.warn(`[Notifications] ${name} summary unavailable for ${clientName}: ${err.message}`);
-    }
-  }
-  return null;
-}
-
 function summaryCard(sum) {
   const list = (title, items, color, icon) =>
     items.length
@@ -476,7 +408,7 @@ function summaryCard(sum) {
     `<div style="font-size:12px;font-weight:700;color:${BLUE};text-transform:uppercase;letter-spacing:.08em;">${sum.source === 'ai' ? '✦ AI summary' : 'Summary'}</div>
      <div class="sum-head" style="font-size:18px;font-weight:700;color:#0f172a;margin:6px 0 14px;line-height:1.4;">${escapeHtml(sum.headline)}</div>
      ${cols.length ? columns(cols, { minWidth: 220, spacing: 20 }) : ''}
-     ${sum.source === 'ai' ? '<div style="font-size:11px;color:#94a3b8;margin-top:4px;">Written by AI from the numbers below; any sentence with a number not in the data is removed.</div>' : ''}`,
+     ${sum.source === 'ai' ? '<div style="font-size:11px;color:#94a3b8;margin-top:4px;">Written by AI from this report’s Google data. Sentences that don’t match the data are removed.</div>' : ''}`,
     'border-left:4px solid #2563eb;'
   );
 }
@@ -492,14 +424,16 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
 
   const sites = [];
   for (const w of websites) {
-    const [cur, prev, countries, pages, series] = await Promise.all([
+    const [cur, prev, countries, pages, series, compare] = await Promise.all([
       websiteNumbers(w.id, r.cur),
       websiteNumbers(w.id, r.prev),
       topCountries(w.id, r.cur),
       topPages(w.id, r.cur),
       dailySeries(w.id, chartFrom, r.cur[1]),
+      comparable(w.id, r.cur, r.prev),
     ]);
-    sites.push({ ...w, cur, prev, countries, pages, series });
+    const detail = ai ? await summaryDetail(w.id, r.cur, r.prev, cur, prev) : {};
+    sites.push({ ...w, cur, prev, countries, pages, series, compare, ...detail });
   }
 
   const sum = (ai && (await aiSummary(workspaceId, client.name, r.label, sites, { patient }))) || ruleSummary(sites, r.label);
@@ -515,19 +449,30 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
       body += card('<div style="font-size:14px;color:#64748b;">No data for this period yet (it may still be syncing).</div>') + gap(24);
       continue;
     }
+    // Late or missing data: say so, and don't show a change that isn't real
+    const notes = [
+      ['Google Analytics', cur.hasGa, s.compare.ga, s.compare.gaFrom, s.compare.gaTo],
+      ['Google Search Console', cur.hasGsc, s.compare.gsc, s.compare.gscFrom, s.compare.gscTo],
+    ]
+      .filter(([, has, ok]) => has && !ok)
+      .map(([name, , , from, to]) => (to < r.cur[1] ? `${name} data is only available up to ${to}, so these totals are not final and are not compared yet.` : `${name} data starts on ${from}, so there is no full previous period to compare with.`));
+    if (notes.length) body += `<div style="font-size:13px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 12px;margin-bottom:12px;">${notes.map(escapeHtml).join('<br/>')}</div>`;
+    const before = { ...prev };
+    if (!s.compare.ga) Object.assign(before, { sessions: null, users: null, organicSessions: null, conversions: null });
+    if (!s.compare.gsc) Object.assign(before, { clicks: null, impressions: null, ctr: null, position: null });
     const row1 = [];
     const row2 = [];
     if (cur.hasGa) {
-      row1.push(kpi('Sessions', n(cur.sessions), cur.sessions, prev.sessions));
-      row1.push(kpi('Users', n(cur.users), cur.users, prev.users));
-      row1.push(kpi('Organic sessions', n(cur.organicSessions), cur.organicSessions, prev.organicSessions));
-      row1.push(kpi('Conversions', n(cur.conversions), cur.conversions, prev.conversions));
+      row1.push(kpi('Sessions', n(cur.sessions), cur.sessions, before.sessions));
+      row1.push(kpi('Users', n(cur.users), cur.users, before.users));
+      row1.push(kpi('Organic sessions', n(cur.organicSessions), cur.organicSessions, before.organicSessions));
+      row1.push(kpi('Conversions', n(cur.conversions), cur.conversions, before.conversions));
     }
     if (cur.hasGsc) {
-      row2.push(kpi('Search clicks', n(cur.clicks), cur.clicks, prev.clicks));
-      row2.push(kpi('Impressions', n(cur.impressions), cur.impressions, prev.impressions));
-      row2.push(kpi('CTR', pct(cur.ctr), cur.ctr, prev.ctr));
-      row2.push(kpi('Avg. position', pos(cur.position), cur.position, prev.position, true));
+      row2.push(kpi('Search clicks', n(cur.clicks), cur.clicks, before.clicks));
+      row2.push(kpi('Impressions', n(cur.impressions), cur.impressions, before.impressions));
+      row2.push(kpi('CTR', pct(cur.ctr), cur.ctr, before.ctr));
+      row2.push(kpi('Avg. position', pos(cur.position), cur.position, before.position, true));
     }
     if (row1.length) body += columns(row1, { minWidth: 150, half: true });
     if (row2.length) body += columns(row2, { minWidth: 150, half: true }) + gap(4);
@@ -548,7 +493,8 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
   }
 
   const lines = [`${r.label} overview for ${client.name}: ${rangeText(r.cur)} vs ${rangeText(r.prev)}`, '', sum.headline, ...sum.wins.map((x) => `+ ${x}`), ...sum.watch.map((x) => `- ${x}`), ...sum.actions.map((x) => `> ${x}`), ''];
-  for (const s of sites) lines.push(`${s.name}: sessions ${n(s.cur.sessions)} (prev ${n(s.prev.sessions)}), clicks ${n(s.cur.clicks)} (prev ${n(s.prev.clicks)})`);
+  const was = (ok, v) => (ok ? `prev ${n(v)}` : 'not compared: data incomplete');
+  for (const s of sites) lines.push(`${s.name}: sessions ${n(s.cur.sessions)} (${was(s.compare.ga, s.prev.sessions)}), clicks ${n(s.cur.clicks)} (${was(s.compare.gsc, s.prev.clicks)})`);
 
   return {
     subject: `${r.label} SEO overview — ${client.name} (${rangeText(r.cur)})`,
