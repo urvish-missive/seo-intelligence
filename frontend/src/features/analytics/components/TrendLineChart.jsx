@@ -10,6 +10,7 @@ import {
   Legend,
   ResponsiveContainer,
 } from 'recharts';
+import { CHART } from '../../../theme/colors.js';
 
 function CustomTooltip({ active, payload, label }) {
   if (active && payload && payload.length) {
@@ -111,7 +112,7 @@ export default function TrendLineChart({
               type="monotone"
               dataKey={s.key}
               name={s.name}
-              stroke={s.stroke || '#2563eb'}
+              stroke={s.stroke || CHART.primary}
               strokeWidth={s.strokeWidth || 2}
               strokeDasharray={s.strokeDasharray}
               dot={false}

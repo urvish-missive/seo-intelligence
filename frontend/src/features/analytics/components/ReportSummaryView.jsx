@@ -23,6 +23,7 @@ import {
 import MetricKpiCard from './MetricKpiCard.jsx';
 import TrendLineChart from './TrendLineChart.jsx';
 import { useGetReportSummaryQuery } from '../analyticsApi.js';
+import { CHART } from '../../../theme/colors.js';
 
 const fmtNum = (v) => (v === null || v === undefined || isNaN(v) ? '—' : Number(v).toLocaleString());
 const fmtPct = (v) => (v === null || v === undefined || isNaN(v) ? '—' : `${Number(v).toFixed(2)}%`);
@@ -196,9 +197,9 @@ export default function ReportSummaryView({ workspaceId, websiteId, dateRange })
             data={trend}
             height={260}
             series={[
-              { key: 'sessions', name: 'Sessions (GA4)', stroke: '#2563eb', strokeWidth: 2.5 },
-              { key: 'organicSessions', name: 'Organic sessions (GA4)', stroke: '#10b981', strokeWidth: 2 },
-              { key: 'clicks', name: 'Search clicks (GSC)', stroke: '#8b5cf6', strokeWidth: 2 },
+              { key: 'sessions', name: 'Sessions (GA4)', stroke: CHART.primary, strokeWidth: 2.5 },
+              { key: 'organicSessions', name: 'Organic sessions (GA4)', stroke: CHART.second, strokeWidth: 2 },
+              { key: 'clicks', name: 'Search clicks (GSC)', stroke: CHART.third, strokeWidth: 2 },
             ]}
           />
         </div>

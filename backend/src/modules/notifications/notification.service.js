@@ -11,6 +11,7 @@ import { NotFoundError, AppError } from '../../middleware/errorHandler.js';
 import { aiSummary, ruleSummary, changeOf, n, pct, pos, secs, shortPage, sourceName } from './emailSummary.js';
 import { problemPages, trackingData } from './emailTracking.js';
 import { ALERT_TYPES, currentAlertTypes, detectCriticalAlerts } from './criticalAlerts.js';
+import { EMAIL_BRAND, EMAIL_BRAND_DARK } from '../email/emailTheme.js';
 import { addAdvice } from './alertAdvice.js';
 
 export { ALERT_TYPES, sourceName };
@@ -225,7 +226,6 @@ async function summaryDetail(websiteId, cur, prev, now, before) {
 // Email clients don't run scripts and many strip SVG, so charts are drawn with
 // table cells (works in Gmail, Outlook and Apple Mail). Layout is full width.
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const BLUE = '#2563eb';
 const GREEN = '#059669';
 const RED = '#dc2626';
 
@@ -270,7 +270,7 @@ function shell(title, subtitle, body) {
 <body style="margin:0;padding:0;background:#f1f5f9;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:#f1f5f9;font-family:${FONT};color:#0f172a;">
   <tr><td style="padding:0;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:linear-gradient(135deg,#1e3a8a,#2563eb);background-color:#1d4ed8;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:linear-gradient(135deg,${EMAIL_BRAND_DARK},${EMAIL_BRAND});background-color:${EMAIL_BRAND};">
       <tr><td class="hdr" style="padding:28px 32px;color:#ffffff;">
         <div style="font-size:12px;text-transform:uppercase;letter-spacing:.12em;opacity:.85;">Missive SEO Intelligence</div>
         <div class="hdr-title" style="font-size:26px;font-weight:800;margin-top:6px;line-height:1.25;">${escapeHtml(title)}</div>
@@ -379,13 +379,13 @@ function summaryCard(sum) {
           .map((t) => `<div style="font-size:14px;line-height:1.5;color:#334155;margin-bottom:6px;">• ${escapeHtml(t)}</div>`)
           .join('')}`
       : '';
-  const cols = [list('Going well', sum.wins, GREEN, '▲'), list('To watch', sum.watch, RED, '▼'), list('Next steps', sum.actions, BLUE, '→')].filter(Boolean);
+  const cols = [list('Going well', sum.wins, GREEN, '▲'), list('To watch', sum.watch, RED, '▼'), list('Next steps', sum.actions, EMAIL_BRAND, '→')].filter(Boolean);
   return card(
-    `<div style="font-size:12px;font-weight:700;color:${BLUE};text-transform:uppercase;letter-spacing:.08em;">${sum.source === 'ai' ? '✦ AI summary' : 'Summary'}</div>
+    `<div style="font-size:12px;font-weight:700;color:${EMAIL_BRAND};text-transform:uppercase;letter-spacing:.08em;">${sum.source === 'ai' ? '✦ AI summary' : 'Summary'}</div>
      <div class="sum-head" style="font-size:18px;font-weight:700;color:#0f172a;margin:6px 0 14px;line-height:1.4;">${escapeHtml(sum.headline)}</div>
      ${cols.length ? columns(cols, { minWidth: 220, spacing: 20 }) : ''}
      ${sum.source === 'ai' ? '<div style="font-size:11px;color:#94a3b8;margin-top:4px;">Written by AI from the data in this report. Sentences that don’t match the data are removed.</div>' : ''}`,
-    'border-left:4px solid #2563eb;'
+    `border-left:4px solid ${EMAIL_BRAND};`
   );
 }
 
@@ -508,7 +508,7 @@ export async function buildReport(workspaceId, clientId, period, today = null, {
     if (row2.length) body += columns(row2, { minWidth: 150, half: true }) + gap(4);
 
     const charts = [];
-    if (cur.hasGa) charts.push(barChart('Sessions per day', s.series, 'sessions', BLUE, r.cur[0]));
+    if (cur.hasGa) charts.push(barChart('Sessions per day', s.series, 'sessions', EMAIL_BRAND, r.cur[0]));
     if (cur.hasGsc) charts.push(barChart('Google search clicks per day', s.series, 'clicks', '#7c3aed', r.cur[0]));
     if (charts.length) body += columns(charts, { minWidth: 300, spacing: 16 }) + gap(4);
 
@@ -552,7 +552,7 @@ const TYPE_LABEL = { traffic: 'Traffic', country: 'Country', pages: 'Important p
 
 /** One alert: what happened, what it means and how to fix it. */
 function alertCard(a) {
-  const label = (text) => `<div style="font-size:12px;font-weight:700;color:${BLUE};text-transform:uppercase;letter-spacing:.06em;margin:14px 0 4px;">${text}</div>`;
+  const label = (text) => `<div style="font-size:12px;font-weight:700;color:${EMAIL_BRAND};text-transform:uppercase;letter-spacing:.06em;margin:14px 0 4px;">${text}</div>`;
   const steps = a.steps
     .map((x, i) => `<tr><td valign="top" style="width:22px;padding:3px 0;font-size:14px;font-weight:700;color:#0f172a;">${i + 1}.</td><td style="padding:3px 0;font-size:14px;line-height:1.5;color:#334155;">${escapeHtml(x)}</td></tr>`)
     .join('');

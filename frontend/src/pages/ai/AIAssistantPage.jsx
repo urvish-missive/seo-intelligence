@@ -500,7 +500,7 @@ export default function AIAssistantPage() {
               <div className="w-12 h-12 rounded-xl bg-brand-50 border border-brand-200 text-brand-600 flex items-center justify-center mx-auto mb-3 shadow-xs">
                 <Sparkles className="w-6 h-6" />
               </div>
-              <h3 className="text-base font-bold text-surface-900 mb-1">Missive SEO Intelligence Assistant</h3>
+              <h3 className="text-base font-bold text-surface-900 mb-1">SEO Intelligence Assistant</h3>
               <p className="text-xs text-surface-500 max-w-md mx-auto mb-6">
                 Ask about {selectedWebsiteId ? 'this website' : 'any of your websites'}. Answers use the last 28 days of
                 synced GA4, Search Console and Clarity data plus open SEO findings, and run on your local AI model.

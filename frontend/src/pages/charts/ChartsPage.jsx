@@ -28,6 +28,7 @@ import { useGetGscAiStatusQuery } from '../../features/analytics/analyticsApi.js
 import { selectActiveWorkspace } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import { useGetChartCatalogueQuery, useGetMonthlyChartQuery } from '../../features/analytics/analyticsApi.js';
+import { SERIES } from '../../theme/colors.js';
 
 const STORAGE_KEY = 'missive.charts.filters';
 
@@ -44,7 +45,7 @@ const SEGMENT_LABELS = {
 
 // Compare mode
 const MAX_SERIES = 3;
-const SERIES_COLORS = ['#2563eb', '#8b5cf6', '#10b981'];
+const SERIES_COLORS = SERIES.slice(0, 3);
 const SERIES_LETTERS = ['A', 'B', 'C'];
 const DEFAULT_COMPARE = [
   { source: 'ga4', segment: 'none', segmentValue: '', metric: 'totalUsers' },

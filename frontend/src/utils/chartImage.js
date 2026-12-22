@@ -4,6 +4,8 @@
 // the date it was made. No app branding. The chart is drawn from its SVG at 3x,
 // so it stays crisp when zoomed or pasted into slides.
 
+import { BRAND } from '../theme/colors.js';
+
 const SCALE = 3;
 const WIDTH = 1200; // CSS pixels; the PNG is WIDTH * SCALE wide
 const PAD = 40;
@@ -15,7 +17,7 @@ const C = {
   faint: '#94a3b8',
   line: '#e2e8f0',
   panel: '#f8fafc',
-  brand: '#2563eb',
+  brand: BRAND[600],
 };
 
 function fontFamily() {

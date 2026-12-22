@@ -17,6 +17,7 @@ import {
   Radar,
   X,
 } from 'lucide-react';
+import Logo from '../common/Logo.jsx';
 import { useEffectivePages } from '../../features/auth/useEffectivePages.js';
 import { canOpenPage, pageKeyForPath } from '../../features/auth/pageAccess.js';
 
@@ -57,31 +58,21 @@ export default function Sidebar({ isOpen = false, onClose }) {
       <aside
         className={`
           fixed md:static inset-y-0 left-0 z-50
-          w-64 bg-white border-r border-surface-200
+          w-64 bg-brand-950 border-r border-brand-950
           flex flex-col flex-shrink-0 h-full
           transition-transform duration-300 ease-in-out
           ${isOpen ? 'translate-x-0 shadow-dropdown md:shadow-none' : '-translate-x-full md:translate-x-0'}
         `}
       >
         {/* Brand Header */}
-        <div className="h-16 flex items-center justify-between px-6 border-b border-surface-100 flex-shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-brand-600 flex items-center justify-center text-white shadow-sm font-bold text-lg tracking-wider">
-              M
-            </div>
-            <div>
-              <span className="font-semibold text-surface-900 tracking-tight text-base">Missive SEO</span>
-              <span className="block text-2xs text-surface-400 font-medium uppercase tracking-wider">
-                Agency Intelligence
-              </span>
-            </div>
-          </div>
+        <div className="h-16 flex items-center justify-between px-5 border-b border-white/10 flex-shrink-0">
+          <Logo onDark />
 
           {/* Close button on mobile */}
           <button
             type="button"
             onClick={onClose}
-            className="md:hidden p-1.5 text-surface-400 hover:text-surface-700 hover:bg-surface-100 rounded-lg transition-colors"
+            className="md:hidden p-1.5 text-brand-200 hover:text-white hover:bg-white/10 rounded-lg transition-colors"
             aria-label="Close sidebar"
           >
             <X className="w-5 h-5" />
@@ -89,9 +80,9 @@ export default function Sidebar({ isOpen = false, onClose }) {
         </div>
 
         {/* Primary Navigation */}
-        <div className="flex-1 px-4 py-5 space-y-6 overflow-y-auto scrollbar-thin">
+        <div className="flex-1 px-4 py-5 space-y-6 overflow-y-auto scrollbar-thin sidebar-scroll">
           <div>
-            <p className="px-3 text-2xs font-semibold text-surface-400 uppercase tracking-wider mb-2">
+            <p className="px-3 text-2xs font-semibold text-brand-300/80 uppercase tracking-wider mb-2">
               Agency Management
             </p>
             <nav className="space-y-1">
@@ -119,7 +110,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
 
           {/* Future Phase Capability Roadmap */}
           <div>
-            <p className="px-3 text-2xs font-semibold text-surface-400 uppercase tracking-wider mb-2">
+            <p className="px-3 text-2xs font-semibold text-brand-300/80 uppercase tracking-wider mb-2">
               Intelligence Suite
             </p>
             <div className="space-y-1">
@@ -128,13 +119,13 @@ export default function Sidebar({ isOpen = false, onClose }) {
                 return (
                   <div
                     key={item.name}
-                    className="flex items-center justify-between px-3 py-2 text-xs font-medium text-surface-400 rounded-md cursor-not-allowed select-none"
+                    className="flex items-center justify-between px-3 py-2 text-xs font-medium text-brand-200/60 rounded-md cursor-not-allowed select-none"
                   >
                     <div className="flex items-center gap-2.5">
                       <Icon className="w-4 h-4 opacity-70" />
                       <span>{item.name}</span>
                     </div>
-                    <span className="text-2xs bg-surface-100 text-surface-500 px-1.5 py-0.5 rounded">
+                    <span className="text-2xs bg-white/10 text-brand-200 px-1.5 py-0.5 rounded">
                       {item.badge}
                     </span>
                   </div>
@@ -145,13 +136,13 @@ export default function Sidebar({ isOpen = false, onClose }) {
         </div>
 
         {/* Local Infrastructure Status */}
-        <div className="p-4 border-t border-surface-100 flex-shrink-0">
-          <div className="p-3 bg-surface-50 rounded-lg border border-surface-200">
-            <div className="flex items-center justify-between text-xs font-medium text-surface-700">
+        <div className="p-4 border-t border-white/10 flex-shrink-0">
+          <div className="p-3 bg-white/5 rounded-lg border border-white/10">
+            <div className="flex items-center justify-between text-xs font-medium text-brand-100">
               <span>Local Engine</span>
               <span className="inline-block w-2 h-2 rounded-full bg-emerald-500" />
             </div>
-            <p className="text-2xs text-surface-400 mt-1">
+            <p className="text-2xs text-brand-300/80 mt-1">
               Privacy-First · Air-Gapped AI
             </p>
           </div>

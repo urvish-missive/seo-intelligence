@@ -74,7 +74,7 @@ export default function DashboardPage() {
             <span className="text-xs font-semibold text-surface-400 uppercase tracking-wider">
               Total Clients
             </span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center">
               <Building2 className="w-4 h-4" />
             </div>
           </div>

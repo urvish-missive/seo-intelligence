@@ -10,8 +10,9 @@ import {
   ResponsiveContainer,
   Cell,
 } from 'recharts';
+import { SERIES } from '../../../theme/colors.js';
 
-const DEFAULT_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
+const DEFAULT_COLORS = SERIES;
 
 function CustomBarTooltip({ active, payload }) {
   if (active && payload && payload.length) {

@@ -21,12 +21,12 @@ import TrackingSetup from '../../features/siteTracking/TrackingSetup.jsx';
 import {
   useGetSiteTrackingReportQuery, useGetSiteTrackingFiltersQuery, useGetSiteTrackingLiveQuery, useGetSiteTrackingStatusQuery,
 } from '../../features/siteTracking/siteTrackingApi.js';
+import { SERIES } from '../../theme/colors.js';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 // Categorical colours in a fixed order (validated palette, light mode). Each
 // known value keeps its colour whatever the filters, so colours never move.
-const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 const OTHER = '#94a3b8';
 const PREVIOUS = '#94a3b8';
 const FIXED_COLORS = {
@@ -391,7 +391,7 @@ function Heatmap({ cells }) {
                   <div
                     className="w-5 h-5 rounded-sm"
                     title={`${WEEKDAYS[d]} ${pad(h)}:00 – ${num(v)} page views`}
-                    style={{ background: v ? `rgba(37, 125, 224, ${0.12 + (v / max) * 0.88})` : '#f1f5f9' }}
+                    style={{ background: v ? `rgba(95, 56, 220, ${0.12 + (v / max) * 0.88})` : '#f1f5f9' }}
                   />
                 </td>
               ))}

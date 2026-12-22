@@ -118,11 +118,11 @@ export default function EmailSmtpModal({ isOpen, onClose, workspaceId, emailConf
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Email Integration (SMTP)" maxWidth="max-w-lg">
       <form onSubmit={handleSave} className="space-y-4">
-        <div className="p-3 rounded-lg bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 flex items-start gap-2.5">
-          <Mail className="w-4 h-4 text-indigo-600 mt-0.5 flex-shrink-0" />
+        <div className="p-3 rounded-lg bg-brand-50 border border-brand-200 text-xs text-brand-900 flex items-start gap-2.5">
+          <Mail className="w-4 h-4 text-brand-600 mt-0.5 flex-shrink-0" />
           <div>
             <p className="font-semibold">Automated Team Invitation Emails</p>
-            <p className="mt-0.5 text-indigo-800">
+            <p className="mt-0.5 text-brand-800">
               Password is stored encrypted (AES-256-GCM). For Gmail, enable 2-Step Verification and use a 16-character{' '}
               <strong>App Password</strong>.
             </p>

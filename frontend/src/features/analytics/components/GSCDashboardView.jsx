@@ -23,6 +23,7 @@ import {
   useGetGSCBreakdownQuery,
   useGetGSCOpportunitiesQuery,
 } from '../analyticsApi.js';
+import { CHART } from '../../../theme/colors.js';
 
 export default function GSCDashboardView({
   workspaceId,
@@ -191,10 +192,10 @@ export default function GSCDashboardView({
           data={timeSeries}
           height={280}
           series={[
-            { key: 'clicks', name: 'Clicks (Current)', stroke: '#2563eb', strokeWidth: 2.5 },
-            { key: 'impressions', name: 'Impressions (Current)', stroke: '#8b5cf6', strokeWidth: 2 },
-            { key: 'prev_clicks', name: 'Clicks (Previous)', stroke: '#93c5fd', strokeDasharray: '4 4' },
-            { key: 'prev_impressions', name: 'Impressions (Previous)', stroke: '#ddd6fe', strokeDasharray: '4 4' },
+            { key: 'clicks', name: 'Clicks (Current)', stroke: CHART.primary, strokeWidth: 2.5 },
+            { key: 'impressions', name: 'Impressions (Current)', stroke: CHART.third, strokeWidth: 2 },
+            { key: 'prev_clicks', name: 'Clicks (Previous)', stroke: CHART.primaryLight, strokeDasharray: '4 4' },
+            { key: 'prev_impressions', name: 'Impressions (Previous)', stroke: CHART.thirdLight, strokeDasharray: '4 4' },
           ]}
         />
       </div>

@@ -19,6 +19,7 @@ import BarBreakdownChart from './BarBreakdownChart.jsx';
 import DataTableWithFilter from './DataTableWithFilter.jsx';
 import TrendLineChart from './TrendLineChart.jsx';
 import { useGetClaritySummaryQuery } from '../analyticsApi.js';
+import { CHART } from '../../../theme/colors.js';
 
 export default function ClarityDashboardView({ workspaceId, websiteId, dateRange }) {
   const { data: clarityData, isLoading, isFetching } = useGetClaritySummaryQuery(
@@ -143,7 +144,7 @@ export default function ClarityDashboardView({ workspaceId, websiteId, dateRange
             data={dailyTrend}
             height={260}
             series={[
-              { key: 'sessions', name: 'Sessions', stroke: '#2563eb', strokeWidth: 2.5 },
+              { key: 'sessions', name: 'Sessions', stroke: CHART.primary, strokeWidth: 2.5 },
               { key: 'deadClickCount', name: 'Dead clicks', stroke: '#f59e0b', strokeWidth: 2 },
               { key: 'rageClickCount', name: 'Rage clicks', stroke: '#e11d48', strokeWidth: 2 },
             ]}

@@ -177,7 +177,7 @@ export default function ChatMessage({ message, isStreaming = false }) {
         <div className="flex-1 min-w-0">
           <div className="flex items-center justify-between gap-2 mb-1">
             <span className="text-xs font-semibold text-surface-900">
-              {isUser ? 'You' : 'Missive SEO Analyst'}
+              {isUser ? 'You' : 'SEO Analyst'}
             </span>
             <div className="flex items-center gap-2.5 text-3xs text-surface-400">
               {message.durationMs && (

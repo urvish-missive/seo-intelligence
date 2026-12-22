@@ -10,6 +10,7 @@ import Modal from '../../../components/common/Modal.jsx';
 import { useGetInsightsQueriesQuery } from '../analyticsApi.js';
 import { useUpdateWebsiteMutation } from '../../websites/websitesApi.js';
 import SearchListTable from './SearchListTable.jsx';
+import { BRAND } from '../../../theme/colors.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (ym) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(2, 4)}`;
@@ -17,7 +18,7 @@ const num = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleSt
 const pct = (v, d = 1) => (v === null || v === undefined ? '—' : `${Number(v).toFixed(d)}%`);
 const day = (d) => (d ? `${Number(d.slice(8))} ${MONTHS[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : '');
 
-const BRANDED = '#7c3aed';
+const BRANDED = BRAND[600];
 const NON_BRANDED = '#0ea5e9';
 
 // ─── Brand words editor ─────────────────────────────────────────────────────
@@ -234,7 +235,7 @@ export default function QueryPerformance({ args, controls, id = 'insights-querie
               Brand words{d.brand.custom ? '' : ' (default)'}:
             </span>
             {d.brand.terms.map((t) => (
-              <span key={t} className="px-2 py-0.5 rounded-full text-2xs font-medium" style={{ background: '#ede9fe', color: BRANDED }}>
+              <span key={t} className="px-2 py-0.5 rounded-full text-2xs font-medium" style={{ background: BRAND[100], color: BRANDED }}>
                 {t}
               </span>
             ))}

@@ -5,7 +5,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useRegisterMutation } from '../../features/auth/authApi.js';
-import { BarChart2, AlertCircle, Eye, EyeOff } from 'lucide-react';
+import { LogoMark } from '../../components/common/Logo.jsx';
+import { AlertCircle, Eye, EyeOff } from 'lucide-react';
 
 const registerSchema = z
   .object({
@@ -55,10 +56,8 @@ export default function RegisterPage() {
     <div className="min-h-screen bg-surface-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 bg-brand-600 rounded-xl mb-3 shadow-sm">
-            <BarChart2 className="w-6 h-6 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Missive Digital</h1>
+          <LogoMark className="w-14 h-14 mx-auto mb-3" />
+          <h1 className="text-2xl font-bold text-surface-900 tracking-tight">SEO Intelligence</h1>
           <p className="text-sm text-surface-500 mt-1">
             {invitationToken ? 'Accept Workspace Invitation' : 'Setup Super Admin & Workspace'}
           </p>

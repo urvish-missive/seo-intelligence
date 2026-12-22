@@ -9,6 +9,7 @@ import { downloadChartImage } from '../../../utils/chartImage.js';
 import { ResponsiveContainer, ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend, BarChart, Cell } from 'recharts';
 import Modal from '../../../components/common/Modal.jsx';
 import { useGetMonthDetailQuery } from '../analyticsApi.js';
+import { CHART } from '../../../theme/colors.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const monthName = (ym) => (ym ? `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}` : '');
@@ -152,7 +153,7 @@ function Breakdown({ b, unit }) {
   );
 }
 
-export default function MonthDetailModal({ open, onClose, workspaceId, websiteId, month, onMonthChange, query, color = '#2563eb' }) {
+export default function MonthDetailModal({ open, onClose, workspaceId, websiteId, month, onMonthChange, query, color = CHART.primary }) {
   const q = useGetMonthDetailQuery({ workspaceId, websiteId, month, ...query }, { skip: !open || !workspaceId || !websiteId || !month });
   const d = q.data?.data;
   const latest = thisMonth();

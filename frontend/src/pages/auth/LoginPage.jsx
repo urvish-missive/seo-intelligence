@@ -8,7 +8,8 @@ import { useSelector } from 'react-redux';
 import { useLoginMutation } from '../../features/auth/authApi.js';
 import { selectIsAuthenticated } from '../../features/auth/authSlice.js';
 import { rememberLoginPassword } from '../../features/auth/firstLogin.js';
-import { BarChart2, Eye, EyeOff, AlertCircle } from 'lucide-react';
+import { LogoMark } from '../../components/common/Logo.jsx';
+import { Eye, EyeOff, AlertCircle } from 'lucide-react';
 
 const loginSchema = z.object({
   email: z.string().trim().email('Please enter a valid email address'),
@@ -58,11 +59,9 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         {/* Logo & Platform Title */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 bg-brand-600 rounded-xl mb-3 shadow-sm">
-            <BarChart2 className="w-6 h-6 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Missive Digital</h1>
-          <p className="text-sm text-surface-500 mt-1">SEO Intelligence Platform</p>
+          <LogoMark className="w-14 h-14 mx-auto mb-3" />
+          <h1 className="text-2xl font-bold text-surface-900 tracking-tight">SEO Intelligence</h1>
+          <p className="text-sm text-surface-500 mt-1">Search and traffic insights for every website</p>
         </div>
 
         {/* Login Card */}

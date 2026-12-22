@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { KeyRound, Loader2, AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { useClientWebsites } from '../../clients/clientFilterSlice.js';
 import { useGetTopKeywordsQuery } from '../analyticsApi.js';
+import { BRAND } from '../../../theme/colors.js';
 
 const STORAGE_KEY = 'missive.overview.topKeywords';
 const PERIODS = [
@@ -24,7 +25,7 @@ function rangeFor(id) {
   return { startDate: ymd(new Date(y.getFullYear(), y.getMonth() - (months - 1), 1)), endDate: ymd(y) };
 }
 const num = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString());
-const BRANDED = '#7c3aed';
+const BRANDED = BRAND[600];
 
 export default function TopKeywords({ workspaceId }) {
   const saved = (() => {
@@ -165,7 +166,7 @@ export default function TopKeywords({ workspaceId }) {
                     {multiSite && <td className="px-3 py-2 text-surface-500 whitespace-nowrap">{r.domain}</td>}
                     <td className="px-3 py-2 whitespace-nowrap">
                       {r.branded ? (
-                        <span className="inline-flex px-2 py-0.5 rounded-full text-2xs font-semibold" style={{ background: '#ede9fe', color: BRANDED }}>
+                        <span className="inline-flex px-2 py-0.5 rounded-full text-2xs font-semibold" style={{ background: BRAND[100], color: BRANDED }}>
                           Branded
                         </span>
                       ) : (

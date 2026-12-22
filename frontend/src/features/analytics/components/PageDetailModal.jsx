@@ -7,6 +7,7 @@ import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, R
 import { Loader2, AlertTriangle, ExternalLink, Flame, BarChart3, LineChart as LineIcon } from 'lucide-react';
 import Modal from '../../../components/common/Modal.jsx';
 import { useGetInsightsPageMonthlyQuery } from '../analyticsApi.js';
+import { CHART } from '../../../theme/colors.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const monthLabel = (ym) => `${MONTHS[Number(ym.slice(5)) - 1]} ${ym.slice(2, 4)}`;
@@ -19,13 +20,13 @@ const dur = (s) => {
 };
 
 export const PAGE_METRICS = [
-  { key: 'impressions', label: 'Impressions', src: 'Search Console', fmt: num, color: '#2563eb' },
+  { key: 'impressions', label: 'Impressions', src: 'Search Console', fmt: num, color: CHART.primary },
   { key: 'clicks', label: 'Clicks', src: 'Search Console', fmt: num, color: '#10b981' },
   { key: 'ctr', label: 'CTR', src: 'Search Console', fmt: (v) => pct(v, 2), color: '#f59e0b', avg: true },
-  { key: 'position', label: 'Avg position', src: 'Search Console', fmt: (v) => (v ?? '—'), color: '#8b5cf6', avg: true, lowerIsBetter: true },
+  { key: 'position', label: 'Avg position', src: 'Search Console', fmt: (v) => (v ?? '—'), color: '#257de0', avg: true, lowerIsBetter: true },
   { key: 'bingImpressions', label: 'Bing impressions', src: 'Bing', fmt: num, color: '#0891b2' },
   { key: 'bingClicks', label: 'Bing clicks', src: 'Bing', fmt: num, color: '#06b6d4' },
-  { key: 'views', label: 'Views', src: 'GA4', fmt: num, color: '#2563eb' },
+  { key: 'views', label: 'Views', src: 'GA4', fmt: num, color: CHART.primary },
   { key: 'sessions', label: 'Sessions', src: 'GA4', fmt: num, color: '#10b981' },
   { key: 'users', label: 'Users', src: 'GA4', fmt: num, color: '#14b8a6' },
   { key: 'engagementRate', label: 'Engagement rate', src: 'GA4', fmt: pct, color: '#ec4899', avg: true },

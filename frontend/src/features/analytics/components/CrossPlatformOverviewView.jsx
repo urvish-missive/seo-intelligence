@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import MetricKpiCard from './MetricKpiCard.jsx';
 import TrendLineChart from './TrendLineChart.jsx';
+import { CHART } from '../../../theme/colors.js';
 
 export default function CrossPlatformOverviewView({
   data,
@@ -219,9 +220,9 @@ export default function CrossPlatformOverviewView({
           data={timeSeries}
           height={300}
           series={[
-            { key: 'clicks', name: 'GSC Clicks', stroke: '#2563eb', strokeWidth: 2.5 },
-            { key: 'organicSessions', name: 'GA4 Organic Sessions', stroke: '#10b981', strokeWidth: 2 },
-            { key: 'prev_clicks', name: 'GSC Clicks (Prev)', stroke: '#93c5fd', strokeDasharray: '4 4' },
+            { key: 'clicks', name: 'GSC Clicks', stroke: CHART.primary, strokeWidth: 2.5 },
+            { key: 'organicSessions', name: 'GA4 Organic Sessions', stroke: CHART.second, strokeWidth: 2 },
+            { key: 'prev_clicks', name: 'GSC Clicks (Prev)', stroke: CHART.primaryLight, strokeDasharray: '4 4' },
           ]}
         />
       </div>

@@ -10,6 +10,7 @@ import { CheckSquare, FileSearch, Loader2, Search, Square, X } from 'lucide-reac
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Legend } from 'recharts';
 import DateRangeSelector, { getInitialDateRange } from '../../analytics/components/DateRangeSelector.jsx';
 import { useGetPageChoicesQuery, useGetSelectedPagesReportQuery } from '../selectedPagesApi.js';
+import { CHART } from '../../../theme/colors.js';
 
 const STORAGE_KEY = 'missive.selectedPages';
 const MAX = 50;
@@ -259,7 +260,7 @@ export default function SelectedPagesSection({ workspaceId, websiteId, website }
                   <YAxis tick={{ fontSize: 11 }} width={50} allowDecimals={false} />
                   <Tooltip formatter={(v) => num(v)} />
                   <Legend wrapperStyle={{ fontSize: 12 }} />
-                  <Line type="monotone" dataKey={metric} name={metric[0].toUpperCase() + metric.slice(1)} stroke="#2563eb" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey={metric} name={metric[0].toUpperCase() + metric.slice(1)} stroke={CHART.primary} strokeWidth={2} dot={false} />
                 </LineChart>
               </ResponsiveContainer>
             </div>

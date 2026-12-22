@@ -7,12 +7,13 @@ import React, { useMemo, useState } from 'react';
 import { Search, Loader2, ArrowDown, ArrowUp, Download, X, AlertTriangle, ChevronRight } from 'lucide-react';
 import CountryGeoModal from './CountryGeoModal.jsx';
 import { useGetInsightsSearchBreakdownQuery, useLazyGetInsightsQueriesQuery } from '../analyticsApi.js';
+import { BRAND } from '../../../theme/colors.js';
 
 const num = (v) => (v === null || v === undefined ? '—' : Number(v).toLocaleString());
 const pct = (v) => (v === null || v === undefined ? '—' : `${Number(v).toFixed(2)}%`);
 const pos = (v) => (v === null || v === undefined ? '—' : Number(v).toFixed(2));
 
-const BRANDED = '#7c3aed';
+const BRANDED = BRAND[600];
 const HOW = { name: 'contains the brand name', spelling: 'close spelling of the brand name', start: 'start of the brand name' };
 const DEVICE = { desktop: 'Desktop', mobile: 'Mobile', tablet: 'Tablet' };
 
@@ -246,7 +247,7 @@ export default function SearchListTable({ args, source, data }) {
                       {r.branded ? (
                         <span
                           className="inline-flex px-2 py-0.5 rounded-full text-2xs font-semibold"
-                          style={{ background: '#ede9fe', color: BRANDED }}
+                          style={{ background: BRAND[100], color: BRANDED }}
                           title={r.matchedBy ? `Branded: ${HOW[r.matchedBy.how]} "${r.matchedBy.term}"` : 'Branded'}
                         >
                           Branded{r.matchedBy?.how && r.matchedBy.how !== 'name' ? ' ~' : ''}

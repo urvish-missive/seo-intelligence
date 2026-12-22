@@ -29,6 +29,7 @@ import {
   AlertCircle,
   Database,
 } from 'lucide-react';
+import { CHART } from '../../../theme/colors.js';
 
 export default function StoredMetricsView({ workspaceId, websiteId }) {
   const [activeTab, setActiveTab] = useState('queries'); // 'queries' | 'pages' | 'history'
@@ -185,7 +186,7 @@ export default function StoredMetricsView({ workspaceId, websiteId }) {
                   type="monotone"
                   dataKey="sessions"
                   name="GA4 Sessions"
-                  stroke="#2563eb"
+                  stroke={CHART.primary}
                   strokeWidth={2}
                   dot={false}
                   activeDot={{ r: 4 }}
@@ -194,7 +195,7 @@ export default function StoredMetricsView({ workspaceId, websiteId }) {
                   type="monotone"
                   dataKey="clicks"
                   name="GSC Clicks"
-                  stroke="#10b981"
+                  stroke={CHART.second}
                   strokeWidth={2}
                   dot={false}
                   activeDot={{ r: 4 }}

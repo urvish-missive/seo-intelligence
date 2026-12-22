@@ -9,6 +9,7 @@ import { encrypt, decrypt } from '../../utils/encryption.js';
 import { BadRequestError } from '../../middleware/errorHandler.js';
 import { safeAuditLog } from '../../utils/safeAuditLog.js';
 import logger from '../../utils/logger.js';
+import { EMAIL_BRAND } from './emailTheme.js';
 
 const SMTP_TIMEOUT_MS = 15000;
 
@@ -368,7 +369,7 @@ export class EmailService {
     const html = `
       <div style="background-color: #f8fafc; padding: 32px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
         <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-          <div style="background: #1d4ed8; padding: 20px 28px; color: #ffffff;">
+          <div style="background: ${EMAIL_BRAND}; padding: 20px 28px; color: #ffffff;">
             <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85;">Missive SEO Intelligence</div>
             <h1 style="margin: 6px 0 0; font-size: 20px; font-weight: 700;">Workspace Invitation</h1>
           </div>
@@ -379,7 +380,7 @@ export class EmailService {
             </p>
             <div style="margin: 24px 0;">
               <a href="${escapeHtml(invitationLink)}"
-                 style="display: inline-block; background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 24px; border-radius: 8px;">
+                 style="display: inline-block; background: ${EMAIL_BRAND}; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 24px; border-radius: 8px;">
                 Accept Invitation &amp; Join
               </a>
             </div>
@@ -495,7 +496,7 @@ EmailService.prototype.sendCredentialsEmail = async function sendCredentialsEmai
   const html = `
     <div style="background-color: #f8fafc; padding: 32px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
       <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
-        <div style="background: #1d4ed8; padding: 20px 28px; color: #ffffff;">
+        <div style="background: ${EMAIL_BRAND}; padding: 20px 28px; color: #ffffff;">
           <div style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.85;">Missive SEO Intelligence</div>
           <h1 style="margin: 6px 0 0; font-size: 20px; font-weight: 700;">Your account is ready</h1>
         </div>
@@ -511,7 +512,7 @@ EmailService.prototype.sendCredentialsEmail = async function sendCredentialsEmai
           </table>
           <div style="margin: 8px 0 24px;">
             <a href="${escapeHtml(loginUrl)}"
-               style="display: inline-block; background: #1d4ed8; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 24px; border-radius: 8px;">
+               style="display: inline-block; background: ${EMAIL_BRAND}; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 24px; border-radius: 8px;">
               Sign in
             </a>
           </div>

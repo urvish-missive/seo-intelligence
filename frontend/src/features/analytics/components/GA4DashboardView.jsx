@@ -20,6 +20,7 @@ import {
   useGetGA4SourcesQuery,
   useGetGA4LandingPagesQuery,
 } from '../analyticsApi.js';
+import { CHART } from '../../../theme/colors.js';
 
 export default function GA4DashboardView({
   workspaceId,
@@ -183,10 +184,10 @@ export default function GA4DashboardView({
           data={timeSeries}
           height={280}
           series={[
-            { key: 'sessions', name: 'Sessions (Current)', stroke: '#2563eb', strokeWidth: 2.5 },
-            { key: 'organicSessions', name: 'Organic (Current)', stroke: '#10b981', strokeWidth: 2 },
-            { key: 'prev_sessions', name: 'Sessions (Previous)', stroke: '#93c5fd', strokeDasharray: '4 4' },
-            { key: 'prev_organicSessions', name: 'Organic (Previous)', stroke: '#a7f3d0', strokeDasharray: '4 4' },
+            { key: 'sessions', name: 'Sessions (Current)', stroke: CHART.primary, strokeWidth: 2.5 },
+            { key: 'organicSessions', name: 'Organic (Current)', stroke: CHART.second, strokeWidth: 2 },
+            { key: 'prev_sessions', name: 'Sessions (Previous)', stroke: CHART.primaryLight, strokeDasharray: '4 4' },
+            { key: 'prev_organicSessions', name: 'Organic (Previous)', stroke: CHART.secondLight, strokeDasharray: '4 4' },
           ]}
         />
       </div>

@@ -41,9 +41,10 @@ import { useGetInsightsQuery } from '../../features/analytics/analyticsApi.js';
 import PageDetailModal from '../../features/analytics/components/PageDetailModal.jsx';
 import InsightsSummary from '../../features/analytics/components/InsightsSummary.jsx';
 import QueryPerformance from '../../features/analytics/components/QueryPerformance.jsx';
+import { CHART, SERIES } from '../../theme/colors.js';
 
 const STORAGE_KEY = 'missive.insights.filters';
-const PALETTE = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4', '#64748b', '#ef4444', '#84cc16', '#a855f7', '#14b8a6'];
+const PALETTE = [...SERIES, '#64748b', '#84cc16', '#06b6d4'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const PERIODS = [
@@ -225,8 +226,8 @@ function VisitorsSection({ args }) {
           <div className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {[
-                ['New visitors', d.new, '#2563eb'],
-                ['Returning visitors', d.returning, '#10b981'],
+                ['New visitors', d.new, CHART.primary],
+                ['Returning visitors', d.returning, CHART.third],
               ].map(([label, v, color]) => (
                 <div key={label} className="rounded-xl border border-surface-200 p-4">
                   <div className="flex items-center justify-between">

@@ -12,7 +12,8 @@ import { useSelector } from 'react-redux';
 import { useChangePasswordMutation, useLogoutMutation } from '../../features/auth/authApi.js';
 import { selectCurrentUser, selectActiveWorkspace, selectCurrentRole } from '../../features/auth/authSlice.js';
 import { peekLoginPassword, forgetLoginPassword } from '../../features/auth/firstLogin.js';
-import { BarChart2, Eye, EyeOff, AlertCircle, Check, ShieldCheck } from 'lucide-react';
+import { LogoMark } from '../../components/common/Logo.jsx';
+import { Eye, EyeOff, AlertCircle, Check, ShieldCheck } from 'lucide-react';
 
 const RULES = [
   { test: (v) => v.length >= 8, label: 'At least 8 characters' },
@@ -73,9 +74,7 @@ export default function SetPasswordPage() {
     <div className="min-h-screen bg-surface-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 bg-brand-600 rounded-xl mb-3 shadow-sm">
-            <BarChart2 className="w-6 h-6 text-white" />
-          </div>
+          <LogoMark className="w-14 h-14 mx-auto mb-3" />
           <h1 className="text-2xl font-bold text-surface-900 tracking-tight">Welcome{user?.name ? `, ${user.name.split(' ')[0]}` : ''}</h1>
           <p className="text-sm text-surface-500 mt-1">
             {workspace?.name ? (
