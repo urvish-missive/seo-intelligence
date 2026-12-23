@@ -5,13 +5,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, Copy, Download, Image, Lightbulb, Loader2, MousePointerClick, PenLine, RefreshCw, RotateCcw, Search, Sparkles, Table2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, Copy, Download, Image, Lightbulb, Loader2, MousePointerClick, PenLine, RefreshCw, RotateCcw, Search, Sparkles, Table2, Trash2 } from 'lucide-react';
 import { selectActiveWorkspace, selectCurrentRole } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
 import EmptyState from '../../components/common/EmptyState.jsx';
 import {
+  useChangeBlogOutlineMutation,
   useCheckBlogGoogleMutation,
+  useDeleteBlogPostMutation,
   useFindBlogTopicsMutation,
   useGetBlogPostQuery,
   useGetBlogPostsQuery,
@@ -19,6 +21,7 @@ import {
   useUpdateBlogPostMutation,
   useWriteBlogMutation,
 } from '../../features/blog/blogApi.js';
+import OutlineEditor from '../../features/blog/OutlineEditor.jsx';
 import { markdownToHtml, visualsToAdd } from '../../features/blog/blogHtml.js';
 
 const POLL_MS = 4000;
@@ -90,9 +93,23 @@ function SimilarPages({ post, links = false }) {
 /** "Seen 1,200 times on Google in 90 days, average position 14.2" */
 const seen = (q) => `Seen ${num(q.impressions)} times on ${q.source} in 90 days, average position ${q.position}`;
 
+/** Ask first, then delete for good. Returns true when it is gone. */
+function useDeleteBlog() {
+  const confirm = useConfirm();
+  const [remove, state] = useDeleteBlogPostMutation();
+  const ask = async (args, post) => {
+    const message = post.status === 'topic'
+      ? `"${post.title}" is removed for good. The AI may suggest it again later; use Reject if you never want to see it again.`
+      : `"${post.title}" is removed for good, with its outlines${post.words > 0 ? ' and blog text' : ''}. This cannot be undone.`;
+    if (!(await confirm({ title: post.words > 0 ? 'Delete this blog?' : 'Delete this topic?', message, confirmText: 'Delete', tone: 'danger' }))) return false;
+    return !(await remove(args)).error;
+  };
+  return [ask, state];
+}
+
 // ─── List ──────────────────────────────────────────────────────────────────
 
-function PostRow({ post, canEdit, onOpen, onApprove, onReject, pending }) {
+function PostRow({ post, canEdit, onOpen, onEdit, onDelete, onApprove, onReject, pending }) {
   const [badge, label] = BADGE[post.status] || BADGE.topic;
   const main = post.evidence[0];
   return (
@@ -108,7 +125,7 @@ function PostRow({ post, canEdit, onOpen, onApprove, onReject, pending }) {
         {post.words > 0 && <span className="block text-xs text-surface-500 mt-1.5">{num(post.words)} words</span>}
         {post.error && <span className="block text-xs text-rose-700 mt-1.5">{post.error}</span>}
       </button>
-      <div className="flex items-center gap-2 flex-shrink-0">
+      <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
         {post.status === 'topic' && canEdit ? (
           <>
             <button type="button" className="btn-primary btn-sm" disabled={pending} onClick={onApprove}>
@@ -125,6 +142,16 @@ function PostRow({ post, canEdit, onOpen, onApprove, onReject, pending }) {
               Open
             </button>
           </>
+        )}
+        {canEdit && ['topic', 'outlined', 'draft'].includes(post.status) && (
+          <button type="button" className="btn-secondary btn-sm" disabled={pending} onClick={onEdit}>
+            <PenLine className="w-4 h-4" /> Edit
+          </button>
+        )}
+        {canEdit && !isBusy(post) && (
+          <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={pending} onClick={onDelete} aria-label={`Delete ${post.title}`} title="Delete">
+            <Trash2 className="w-4 h-4" />
+          </button>
         )}
       </div>
     </li>
@@ -218,10 +245,33 @@ function Extra({ item }) {
   );
 }
 
-function Outlines({ post, canEdit, onWrite, pending }) {
+function Outlines({ post, canEdit, onWrite, pending, args, onDirty }) {
+  const confirm = useConfirm();
+  const [editing, setEditing] = useState(null);
+  const [change, { isLoading, error }] = useChangeBlogOutlineMutation();
+  const save = async (index, outline) => {
+    const res = await change({ ...args, index, was: post.outlines[index].title, outline });
+    if (!res.error) setEditing(null);
+  };
+  const remove = async (index) => {
+    const last = post.outlines.length === 1 && !post.article;
+    const message = `"${post.outlines[index].title}" is removed for good.${last ? ' It is the last outline, so the topic goes back to Topics.' : ''}`;
+    if (await confirm({ title: 'Delete this outline?', message, confirmText: 'Delete', tone: 'danger' })) save(index, null);
+  };
+  const cancel = async (changed) => {
+    if (changed && !(await confirm({ title: 'Discard your changes?', message: 'Your changes to this outline are not saved.', confirmText: 'Discard' }))) return;
+    setEditing(null);
+  };
+  const locked = pending || isLoading || editing !== null;
   return (
+    <>
+    {error && <div className="mb-4"><ErrorNote>{errorText(error)}</ErrorNote></div>}
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      {post.outlines.map((o, i) => (
+      {post.outlines.map((o, i) => (editing === i ? (
+        <section key={i} className="card p-4 lg:col-span-2">
+          <OutlineEditor outline={o} saving={isLoading} onSave={(next) => save(i, next)} onCancel={cancel} onDirty={onDirty} />
+        </section>
+      ) : (
         <section key={i} className={`card p-4 flex flex-col gap-3 ${post.chosenOutline === i ? 'ring-2 ring-brand-500' : ''}`}>
           <div>
             <span className="badge-blue">{o.name || `Outline ${i + 1}`}</span>
@@ -260,22 +310,52 @@ function Outlines({ post, canEdit, onWrite, pending }) {
           )}
           {o.links.length > 0 && <p className="text-xs text-surface-600 break-words"><strong>Links to:</strong> {o.links.map(pathOf).join(', ')}</p>}
           {canEdit && (
-            <button type="button" className="btn-primary btn-sm self-start" disabled={pending} onClick={() => onWrite(i)}>
-              <PenLine className="w-4 h-4" /> {post.article ? 'Rewrite with this outline' : 'Approve and write blog'}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-primary btn-sm" disabled={locked} onClick={() => onWrite(i)}>
+                <Sparkles className="w-4 h-4" /> {post.article ? 'Rewrite with this outline' : 'Approve and write blog'}
+              </button>
+              <button type="button" className="btn-secondary btn-sm" disabled={locked} onClick={() => setEditing(i)}>
+                <PenLine className="w-4 h-4" /> Edit
+              </button>
+              <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={locked} onClick={() => remove(i)}>
+                <Trash2 className="w-4 h-4" /> Delete
+              </button>
+            </div>
           )}
         </section>
-      ))}
+      )))}
     </div>
+    </>
   );
 }
 
 const FIELDS = ['title', 'metaTitle', 'metaDescription', 'slug', 'article'];
 
-function Article({ post, canEdit, args, onDirty }) {
+/** The topic's title, changed in place before there is a blog. */
+function TitleEditor({ post, args, onDone }) {
+  const [title, setTitle] = useState(post.title);
+  const [update, { isLoading, error }] = useUpdateBlogPostMutation();
+  const save = async (e) => {
+    e.preventDefault();
+    if (!(await update({ ...args, title })).error) onDone();
+  };
+  return (
+    <form onSubmit={save} className="w-full space-y-2">
+      <input className="input" aria-label="Topic title" maxLength={300} autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
+      <p className="text-xs text-surface-500">The next outlines use this title. Outlines you already have keep their own.</p>
+      {error && <ErrorNote>{errorText(error)}</ErrorNote>}
+      <div className="flex gap-2">
+        <button type="submit" className="btn-primary btn-sm" disabled={isLoading || !title.trim() || title === post.title}>Save title</button>
+        <button type="button" className="btn-secondary btn-sm" onClick={onDone}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function Article({ post, canEdit, args, onDirty, startEditing }) {
   const fromPost = () => Object.fromEntries(FIELDS.map((k) => [k, post[k] || '']));
   const [form, setForm] = useState(fromPost);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing && post.status === 'draft' && canEdit);
   const [copied, setCopied] = useState('');
   const [update, { isLoading, error }] = useUpdateBlogPostMutation();
   const html = useMemo(() => markdownToHtml(form.article), [form.article]);
@@ -391,7 +471,7 @@ function Article({ post, canEdit, args, onDirty }) {
   );
 }
 
-function PostDetail({ args, canEdit, onBack }) {
+function PostDetail({ args, canEdit, onBack, startEditing }) {
   const confirm = useConfirm();
   const [poll, setPoll] = useState(0);
   const { data, error, isLoading } = useGetBlogPostQuery(args, { pollingInterval: poll });
@@ -399,7 +479,11 @@ function PostDetail({ args, canEdit, onBack }) {
   const [outlines, outlinesState] = useMakeBlogOutlinesMutation();
   const [write, writeState] = useWriteBlogMutation();
   const [update, updateState] = useUpdateBlogPostMutation();
-  const [dirty, setDirty] = useState(false);
+  const [articleDirty, setDirty] = useState(false);
+  const [outlineDirty, setOutlineDirty] = useState(false);
+  const dirty = articleDirty || outlineDirty;
+  const [editTitle, setEditTitle] = useState(startEditing);
+  const [remove, removeState] = useDeleteBlog();
   useEffect(() => setPoll(isBusy(post) ? POLL_MS : 0), [post?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const back = async () => {
@@ -410,8 +494,9 @@ function PostDetail({ args, canEdit, onBack }) {
     if (post.article && !(await confirm({ title: 'Write this blog again?', message: 'The new text replaces the current draft, including your edits.', confirmText: 'Write again' }))) return;
     write({ ...args, outline });
   };
-  const pending = outlinesState.isLoading || writeState.isLoading || updateState.isLoading;
-  const actionError = outlinesState.error || writeState.error || updateState.error;
+  const pending = outlinesState.isLoading || writeState.isLoading || updateState.isLoading || removeState.isLoading;
+  const actionError = outlinesState.error || writeState.error || updateState.error || removeState.error;
+  const early = ['topic', 'outlined'].includes(post?.status) && canEdit;
   const [badge, label] = BADGE[post?.status] || BADGE.topic;
 
   return (
@@ -425,8 +510,20 @@ function PostDetail({ args, canEdit, onBack }) {
         <>
           <div className="card p-4 sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <h2 className="text-lg font-semibold text-surface-900 min-w-0">{post.title}</h2>
-              <span className={badge}>{label}</span>
+              {early && editTitle ? <TitleEditor post={post} args={args} onDone={() => setEditTitle(false)} /> : <h2 className="text-lg font-semibold text-surface-900 min-w-0">{post.title}</h2>}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={badge}>{label}</span>
+                {early && !editTitle && (
+                  <button type="button" className="btn-secondary btn-sm" disabled={pending} onClick={() => setEditTitle(true)}>
+                    <PenLine className="w-4 h-4" /> Edit title
+                  </button>
+                )}
+                {canEdit && !isBusy(post) && (
+                  <button type="button" className="btn-ghost btn-sm text-rose-700" disabled={pending} onClick={async () => { if (await remove(args, post)) onBack(); }}>
+                    <Trash2 className="w-4 h-4" /> Delete
+                  </button>
+                )}
+              </div>
             </div>
             {post.reason && <p className="text-sm text-surface-600 mt-1">{post.reason}</p>}
             <ul className="mt-3 space-y-1 text-xs text-surface-600">
@@ -463,8 +560,8 @@ function PostDetail({ args, canEdit, onBack }) {
 
           {post.status === 'outlined' && (
             <>
-              <Outlines post={post} canEdit={canEdit} onWrite={startWriting} pending={pending} />
-              {canEdit && (
+              <Outlines post={post} canEdit={canEdit} onWrite={startWriting} pending={pending} args={args} onDirty={setOutlineDirty} />
+              {canEdit && !outlineDirty && (
                 <div className="flex gap-2">
                   <button type="button" className="btn-secondary btn-sm" disabled={pending} onClick={() => outlines(args)}>
                     <RefreshCw className="w-4 h-4" /> Make new outlines
@@ -479,14 +576,14 @@ function PostDetail({ args, canEdit, onBack }) {
 
           {(post.status === 'draft' || post.status === 'approved') && (
             <>
-              <Article key={`${post.id}-${post.inputTokens}`} post={post} canEdit={canEdit} args={args} onDirty={setDirty} />
+              <Article key={`${post.id}-${post.inputTokens}`} post={post} canEdit={canEdit} args={args} onDirty={setDirty} startEditing={startEditing} />
               {post.status === 'draft' && canEdit && (
                 <details className="group">
                   <summary className="text-sm font-medium text-surface-700 cursor-pointer inline-flex items-center gap-1">
                     <ChevronDown className="w-4 h-4 -rotate-90 group-open:rotate-0" /> Not happy with it? Write again from an outline
                   </summary>
                   <div className="mt-3">
-                    <Outlines post={post} canEdit={canEdit} onWrite={startWriting} pending={pending} />
+                    <Outlines post={post} canEdit={canEdit} onWrite={startWriting} pending={pending} args={args} onDirty={setOutlineDirty} />
                   </div>
                 </details>
               )}
@@ -527,13 +624,14 @@ export default function BlogStudioPage() {
   const [find, findState] = useFindBlogTopicsMutation();
   const [outlines, outlinesState] = useMakeBlogOutlinesMutation();
   const [update, updateState] = useUpdateBlogPostMutation();
+  const [remove, removeState] = useDeleteBlog();
   const count = (t) => d?.posts.filter((p) => t.statuses.includes(p.status)).length || 0;
   const current = TABS.find((t) => t.id === tab) || TABS.find((t) => t.id !== 'rejected' && count(t)) || TABS[0];
   const posts = d?.posts.filter((p) => current.statuses.includes(p.status)) || [];
   const failed = d?.posts.filter((p) => p.error && !current.statuses.includes(p.status)) || [];
   const args = { workspaceId, websiteId };
-  const pending = outlinesState.isLoading || updateState.isLoading;
-  const actionError = findState.error || outlinesState.error || updateState.error;
+  const pending = outlinesState.isLoading || updateState.isLoading || removeState.isLoading;
+  const actionError = findState.error || outlinesState.error || updateState.error || removeState.error;
 
   return (
     <div className="space-y-5">
@@ -553,7 +651,7 @@ export default function BlogStudioPage() {
       </div>
 
       {postId && workspaceId && websiteId ? (
-        <PostDetail key={postId} args={{ ...args, postId }} canEdit={canEdit} onBack={() => go({})} />
+        <PostDetail key={postId} args={{ ...args, postId }} canEdit={canEdit} onBack={() => go({})} startEditing={params.get('edit') === '1'} />
       ) : (
         <>
           {d && !d.configured && <ErrorNote>Gemini is not set up on this server. Add GEMINI_API_KEY to the backend settings and restart it.</ErrorNote>}
@@ -588,6 +686,8 @@ export default function BlogStudioPage() {
                   canEdit={canEdit}
                   pending={pending}
                   onOpen={() => go({ post: p.id })}
+                  onEdit={() => go({ post: p.id, edit: '1' })}
+                  onDelete={() => remove({ ...args, postId: p.id }, p)}
                   onApprove={async () => { if ((await outlines({ ...args, postId: p.id })).data) setTab('outlines'); }}
                   onReject={() => update({ ...args, postId: p.id, status: 'rejected' })}
                 />

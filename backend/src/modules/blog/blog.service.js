@@ -17,7 +17,7 @@ import { geminiService } from '../ai/services/gemini.service.js';
 import { brandMatcher, brandTermsFor } from '../analytics/brandQuery.js';
 import { queryRowsByMonth } from '../analytics/gscQueryRollup.js';
 import { openPage, pageKey, pageText, siteHost } from '../notifications/pageWatch.js';
-import { SECTION_WORDS, articleGaps, articleWeaknesses, buildArticle, candidateQueries, checkOutlines, checkTopics, cleanLinks, costUsd, oneLine, sentencesToCheck, slugify, topicKey, wordCount } from './blogText.js';
+import { SECTION_WORDS, articleGaps, articleWeaknesses, buildArticle, candidateQueries, checkOutlines, checkTopics, cleanLinks, costUsd, editOutline, oneLine, sentencesToCheck, slugify, topicKey, wordCount } from './blogText.js';
 
 const DAYS = 90;
 const MAX_ASK_MS = 10 * 60 * 1000; // stop trying other models after this; must stay well under STALE_MS
@@ -579,7 +579,9 @@ export class BlogService {
 
     const content = ['title', 'metaTitle', 'metaDescription', 'slug', 'article'].filter((k) => body[k] !== undefined);
     if (content.length) {
-      if (post.status !== 'draft') throw new ConflictError('Only a draft can be edited. Reopen the blog first.');
+      // Before there is a blog, only the topic's title can change
+      const early = ['topic', 'outlined'].includes(post.status) && content.every((k) => k === 'title');
+      if (post.status !== 'draft' && !early) throw new ConflictError('Only a draft can be edited. Reopen the blog first.');
       if (body.title !== undefined) set.title = oneLine(body.title, 300) || post.title;
       if (body.metaTitle !== undefined) set.metaTitle = oneLine(body.metaTitle, 300);
       if (body.metaDescription !== undefined) set.metaDescription = oneLine(body.metaDescription, 500);
@@ -597,6 +599,38 @@ export class BlogService {
     const done = await prisma.blogPost.updateMany({ where: { id: post.id, status: post.status }, data: { ...set, error: null } });
     if (!done.count) throw new ConflictError('This blog has just changed. Refresh and try again.');
     return this.get(workspaceId, websiteId, postId);
+  }
+
+  /** Save a changed outline, or delete it when `outline` is null. `was` is the title the person saw. */
+  async changeOutline(workspaceId, websiteId, postId, index, { was, outline }) {
+    const post = await this.post(workspaceId, websiteId, postId);
+    if (!['outlined', 'draft'].includes(post.status)) throw new ConflictError('The outlines cannot be changed right now. Refresh to see the current step.');
+    const outlines = json(post.outlines, []);
+    if (!outlines[index] || outlines[index].title !== was) throw new ConflictError('This outline has just changed. Refresh and try again.');
+    let chosenOutline = post.chosenOutline;
+    if (outline) {
+      const next = editOutline(outlines[index], outline);
+      if (!next) throw new BadRequestError('An outline needs a title and at least one section.');
+      outlines[index] = next;
+    } else {
+      outlines.splice(index, 1);
+      if (chosenOutline === index) chosenOutline = null;
+      else if (chosenOutline > index) chosenOutline -= 1;
+    }
+    const outlinesJson = JSON.stringify(outlines);
+    const done = await prisma.blogPost.updateMany({
+      where: { id: post.id, status: post.status, updatedAt: post.updatedAt },
+      data: { outlines: outlinesJson, chosenOutline, status: restingStatus({ ...post, outlines: outlinesJson }), error: null },
+    });
+    if (!done.count) throw new ConflictError('This blog has just changed. Refresh and try again.');
+    return this.get(workspaceId, websiteId, postId);
+  }
+
+  /** Deleted for good. Rejecting keeps the topic, so it is not suggested again. */
+  async remove(workspaceId, websiteId, postId) {
+    const post = await this.post(workspaceId, websiteId, postId);
+    const done = await prisma.blogPost.deleteMany({ where: { id: post.id, workspaceId, websiteId, status: { notIn: BUSY } } });
+    if (!done.count) throw new ConflictError('Wait until the AI has finished this step, then delete it.');
   }
 }
 

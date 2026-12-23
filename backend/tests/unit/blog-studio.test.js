@@ -1,7 +1,7 @@
 // backend/tests/unit/blog-studio.test.js
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
 import axios from 'axios';
-import { articleGaps, articleWeaknesses, buildArticle, candidateQueries, checkOutlines, checkTopics, cleanLinks, costUsd, sentencesToCheck, similarPages, topicKey } from '../../src/modules/blog/blogText.js';
+import { articleGaps, articleWeaknesses, buildArticle, candidateQueries, checkOutlines, checkTopics, cleanLinks, costUsd, editOutline, sentencesToCheck, similarPages, topicKey } from '../../src/modules/blog/blogText.js';
 import { blogService } from '../../src/modules/blog/blog.service.js';
 import { GeminiService, geminiService } from '../../src/modules/ai/services/gemini.service.js';
 import prisma from '../../src/config/database.js';
@@ -105,6 +105,22 @@ describe('Blog outlines and text', () => {
     expect(articleGaps({ ...json, tables: [], keyTakeaways: [] }, o)).toHaveLength(3);
   });
 
+  it('saves an edited outline, but keeps button addresses and refuses an empty one', () => {
+    const [o] = checkOutlines([full()], pages, 'https://site.com/');
+    const [first, second] = o.sections;
+    const next = editOutline(o, {
+      ...o,
+      title: ' New ',
+      faqs: ['Only one?', ' '],
+      sections: [{ ...second, heading: 'Moved', extras: [{ ...second.extras[2], button: 'Call', url: 'https://evil.com' }, second.extras[2], { id: 'X9', type: 'cta' }] }, { ...first, points: [] }, { heading: ' ' }],
+      finalCta: null,
+    });
+    expect(next).toMatchObject({ title: 'New', faqs: ['Only one?'], finalCta: null, links: o.links });
+    expect(next.sections.map((s) => [s.heading, s.extras.map((x) => x.id)])).toEqual([['Moved', ['C1']], ['1', ['T1']]]);
+    expect(next.sections[0].extras[0]).toMatchObject({ button: 'Call', url: 'https://site.com/a' });
+    expect(editOutline(o, { title: 'T', sections: [] })).toBeNull();
+  });
+
   it('keeps links to known pages only, and removes images and HTML', () => {
     const { article, removed } = cleanLinks('See [us](https://www.site.com/a/) or [them](https://other.com) or [new](https://site.com/none). ![x](https://a.b/c.png)<script>hi</script> [bad](javascript:alert(1))', ['https://site.com/a'], 'site.com');
     expect(article).toContain('[us](https://www.site.com/a/)');
@@ -149,6 +165,32 @@ describe('Blog steps', () => {
     const ask = jest.spyOn(geminiService, 'generateJson');
     await expect(blogService.write('ws', 'w', 'p1', { outline: 0 })).rejects.toThrow('busy');
     expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('deletes one outline, and refuses when the outline is not the one shown', async () => {
+    const update = setup();
+    const outlines = ['A', 'B', 'C'].map((title) => ({ title, sections: [] }));
+    prisma.blogPost.findFirst.mockResolvedValue({ ...post, status: 'draft', article: 'x', chosenOutline: 2, outlines: JSON.stringify(outlines) });
+    jest.spyOn(blogService, 'get').mockResolvedValue({});
+    await expect(blogService.changeOutline('ws', 'w', 'p1', 0, { was: 'B', outline: null })).rejects.toThrow('just changed');
+    await blogService.changeOutline('ws', 'w', 'p1', 0, { was: 'A', outline: null });
+    const { data } = update.mock.calls.at(-1)[0];
+    expect(JSON.parse(data.outlines).map((o) => o.title)).toEqual(['B', 'C']);
+    expect(data).toMatchObject({ chosenOutline: 1, status: 'draft' });
+  });
+
+  it('goes back to a topic when its last outline is deleted', async () => {
+    const update = setup();
+    jest.spyOn(blogService, 'get').mockResolvedValue({});
+    await blogService.changeOutline('ws', 'w', 'p1', 0, { was: 'T', outline: null });
+    expect(update.mock.calls.at(-1)[0].data.status).toBe('topic');
+  });
+
+  it('never deletes a blog the AI is working on', async () => {
+    setup();
+    const del = jest.spyOn(prisma.blogPost, 'deleteMany').mockResolvedValue({ count: 0 });
+    await expect(blogService.remove('ws', 'w', 'p1')).rejects.toThrow('Wait');
+    expect(del.mock.calls[0][0].where).toMatchObject({ id: 'p1', workspaceId: 'ws', websiteId: 'w', status: { notIn: ['outlining', 'writing'] } });
   });
 
   it('saves the draft only for its own job', async () => {

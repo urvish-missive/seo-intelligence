@@ -36,6 +36,8 @@ const EDIT = z.object({
   status: z.enum(['topic', 'outlined', 'draft', 'approved', 'rejected']).optional(),
 });
 const WRITE = z.object({ outline: z.number().int().min(0).max(3) });
+const OUTLINE = z.object({ was: z.string(), outline: z.record(z.string(), z.any()).nullable() });
+const INDEX = z.object({ index: z.coerce.number().int().min(0).max(3) });
 const view = [authenticate, requireWorkspaceAccess, requirePermission('websites.view')];
 const edit = [authenticate, requireWorkspaceAccess, requirePermission('websites.update')];
 
@@ -44,6 +46,8 @@ router.post(`${base}/topics`, ...edit, wrap((req) => blogService.findTopics(...s
 router.get(`${base}/:postId`, ...view, wrap((req) => blogService.get(...ids(req))));
 router.patch(`${base}/:postId`, ...edit, wrap((req) => blogService.update(...ids(req), parse(EDIT, req.body))));
 router.post(`${base}/:postId/outlines`, ...edit, wrap((req) => blogService.makeOutlines(...ids(req)), 202));
+router.put(`${base}/:postId/outlines/:index`, ...edit, wrap((req) => blogService.changeOutline(...ids(req), parse(INDEX, req.params).index, parse(OUTLINE, req.body))));
+router.delete(`${base}/:postId`, ...edit, wrap((req) => blogService.remove(...ids(req))));
 router.post(`${base}/:postId/write`, ...edit, wrap((req) => blogService.write(...ids(req), parse(WRITE, req.body)), 202));
 router.post(`${base}/:postId/google`, ...edit, wrap((req) => blogService.checkGoogle(...ids(req))));
 

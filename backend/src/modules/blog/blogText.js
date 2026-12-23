@@ -161,6 +161,44 @@ export function checkOutlines(outlines, pages, home = '') {
     .slice(0, 4);
 }
 
+/**
+ * An outline as a person changed it. Boxes can be changed, moved or removed, but their type and
+ * button address stay as approved. Returns null when no title or section is left.
+ */
+export function editOutline(old, input) {
+  const boxes = new Map([...rows(old?.sections).flatMap((s) => rows(s.extras)), old?.finalCta].filter(Boolean).map((x) => [x.id, x]));
+  const box = (x) => {
+    const was = boxes.get(x?.id);
+    if (!was) return null;
+    boxes.delete(x.id); // each box only once
+    const columns = lines(x.columns, 80, 6).map((c) => part(c, 80));
+    const next = {
+      ...was,
+      ...(was.title !== undefined ? { title: part(x.title, 160) || was.title } : {}),
+      ...(was.detail !== undefined ? { detail: (was.type === 'note' ? noteText(x.detail) : part(x.detail, 600)) || was.detail } : {}),
+      ...(was.button !== undefined ? { button: part(x.button, 40).replace(/[[\]]/g, '') || was.button } : {}),
+      ...(was.columns ? { columns: columns.length >= 2 ? columns : was.columns } : {}),
+    };
+    return next;
+  };
+  const sections = rows(input?.sections)
+    .map((s) => ({ heading: oneLine(s?.heading, 200), points: lines(s?.points ?? [], 300, 8), subheadings: lines(s?.subheadings ?? [], 200, 5), extras: rows(s?.extras) }))
+    .filter((s) => s.heading)
+    .slice(0, 15)
+    .map((s) => ({ ...s, extras: s.extras.map(box).filter(Boolean) }));
+  const title = oneLine(input?.title, 200);
+  if (!title || !sections.length) return null;
+  return {
+    ...old,
+    title,
+    angle: oneLine(input.angle, 400),
+    keyTakeaways: lines(input.keyTakeaways ?? [], 300, 8),
+    sections,
+    finalCta: input.finalCta ? box(input.finalCta) : null,
+    faqs: lines(input.faqs ?? [], 200, 10),
+  };
+}
+
 const extrasOf = (outline) => rows(outline?.sections).flatMap((s) => rows(s.extras));
 /** The rows the AI wrote for a planned table, or null when it is unusable. */
 function tableRows(json, planned) {
