@@ -99,15 +99,15 @@ const noteText = (v) => part(v, 500).replace(/^(?:note|tip|caution|important|war
 export function outlineGaps(o) {
   const count = (type) => o.sections.flatMap((s) => s.extras).filter((x) => x.type === type).length;
   return [
-    o.sections.length < 3 && 'sections',
-    o.sections.filter((s) => s.subheadings.length).length < 2 && 'subheadings',
+    o.sections.length < 7 && 'sections',
+    o.sections.filter((s) => s.subheadings.length).length < 3 && 'subheadings',
     o.keyTakeaways.length < 3 && 'keyTakeaways',
     count('table') < 2 && 'tables',
     count('visual') < 1 && 'visuals',
     count('note') < 1 && 'notes',
     // One inside the blog and one at the end
     (count('cta') < 1 || !o.finalCta) && 'ctas',
-    o.faqs.length < 3 && 'faqs',
+    o.faqs.length < 5 && 'faqs',
   ].filter(Boolean);
 }
 
@@ -141,7 +141,7 @@ export function checkOutlines(outlines, pages, home = '') {
         rows(o?.notes).filter((n) => part(n?.text, 400)).slice(0, 3).forEach((n, i) => place({ id: `N${i + 1}`, type: 'note', detail: noteText(n.text) }, n.section));
         rows(o?.visuals)
           .filter((v) => part(v?.title, 160) && part(v?.shows, 600))
-          .slice(0, 4)
+          .slice(0, 6)
           .forEach((v, i) => place({ id: `V${i + 1}`, type: 'visual', kind: part(v.kind, 60), title: part(v.title, 160), detail: part(v.shows, 600) }, v.section));
         // The last CTA closes the blog
         ctas.slice(0, -1).forEach((c, i) => place(cta(c, i), c.section));
@@ -150,11 +150,11 @@ export function checkOutlines(outlines, pages, home = '') {
         name: oneLine(o?.name, 120),
         title: oneLine(o?.title, 200),
         angle: oneLine(o?.angle, 400),
-        keyTakeaways: lines(o?.keyTakeaways, 300, 6),
+        keyTakeaways: lines(o?.keyTakeaways, 300, 8),
         sections,
         finalCta: ctas.length ? cta(ctas.at(-1), ctas.length - 1) : null,
-        faqs: lines(o?.faqs, 200, 8),
-        links: [...new Set([o?.links].flat().map(String))].map((id) => byId.get(id)?.url).filter(Boolean).slice(0, 6),
+        faqs: lines(o?.faqs, 200, 10),
+        links: [...new Set([o?.links].flat().map(String))].map((id) => byId.get(id)?.url).filter(Boolean).slice(0, 10),
       };
     })
     .filter((o) => o.title && !outlineGaps(o).length)
@@ -196,19 +196,35 @@ const TENS = ['twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty'
 const wordsToDigits = (text) =>
   String(text)
     .replace(new RegExp(`\\b(${TENS.join('|')})(?:[- ](${UNITS.slice(1, 10).join('|')}))?\\b`, 'gi'), (_, t, u) => String((TENS.indexOf(t.toLowerCase()) + 2) * 10 + (u ? UNITS.indexOf(u.toLowerCase()) : 0)))
-    .replace(new RegExp(`\\b(${UNITS.join('|')})(?=\\s+(?:percent|per cent|times))`, 'gi'), (u) => String(UNITS.indexOf(u.toLowerCase())));
+    .replace(new RegExp(`\\b(${UNITS.join('|')})(?=\\s+(?:percent|per cent|times|weeks?|months?|years?|(?:to|or)\\s+\\S+\\s+(?:percent|times|weeks|months|years)))`, 'gi'), (u) => String(UNITS.indexOf(u.toLowerCase())));
+/** "6 to 8 months" → "8 month". A lone 8 elsewhere on the website does not prove it. */
+const durationsIn = (digits) => [...digits.matchAll(/(\d+)[\s-]+(week|month|year)s?\b/gi)].map((m) => `${Number(m[1])} ${m[2].toLowerCase()}`);
 // "According to data from …": a person must confirm the source says so
 const OUTSIDE_SOURCE = /\baccording to\b|\b(?:data|research|stud(?:y|ies)|surveys?|reports?|statistics) (?:from|by|shows?|finds?|found|suggests?|indicates?|tracked)\b/i;
+
+const BULLET = /^\s*[-*•]\s/;
+/** "CTA C1: ..." typed as a paragraph; the real box is added from the outline. */
+const PLANNED_BOX = /^[^\p{L}\p{N}]*(?:(?:table|note|visual|cta)\s+)?[TNVC]\d\s*[\])*]*\s*[:.–—-]/iu;
+/** A section's own text: no boxes, no list of one item (it only repeats the paragraph above), no second copy of a planned table. */
+function ownBlocks(blocks, planned) {
+  const hasTable = rows(planned?.extras).some((x) => x.type === 'table');
+  const all = [blocks].flat().map((b) => String(b ?? '').trim()).filter((b) => b && !(hasTable && b.startsWith('|')) && !PLANNED_BOX.test(b));
+  return all.filter((b, i) => !BULLET.test(b) || b.includes('\n') || BULLET.test(all[i - 1] || '') || BULLET.test(all[i + 1] || ''));
+}
+
+/** Words per main section. The published blogs this was measured on have about 350. */
+export const SECTION_WORDS = { min: 300, max: 450 };
 
 /** Signs of a lazy answer. Worth asking once more, but not worth losing the draft. */
 export function articleWeaknesses(json, outline) {
   const plain = (v) => topicKey(String(v ?? '').replace(/^\s*(?:[-*•]|\d+[.)])\s+/, ''));
   const points = new Set(rows(outline?.sections).flatMap((s) => rows(s.points)).map(plain));
   const copied = rows(json?.sections).flatMap((s) => rows(s?.blocks)).filter((b) => points.has(plain(b))).length;
-  const words = wordCount(buildArticle(json, outline));
+  const planned = rows(outline?.sections).length;
+  const words = rows(json?.sections).reduce((n, s, i) => n + wordCount(ownBlocks(s?.blocks, rows(outline?.sections)[i]).join('\n')), 0);
   return [
     copied > 3 && 'its own text: outline points were copied instead of explained in full paragraphs',
-    words < 1100 && `enough depth: it had only ${words} words, and 1200-1800 are needed`,
+    words < planned * SECTION_WORDS.min * 0.85 && `enough depth: these ${planned} sections had only ${words} words together, and each one needs ${SECTION_WORDS.min}-${SECTION_WORDS.max}`,
   ].filter(Boolean);
 }
 
@@ -245,10 +261,12 @@ export function buildArticle(json, outline = {}) {
     return lines.map((l, i) => (i ? (kind(l) !== 'text' && kind(l) === kind(lines[i - 1]) ? '\n' : '\n\n') : '') + l).join('');
   };
   const heading = (v) => oneLine(v, 200).replace(/^#+\s*/, '');
-  const sections = rows(json?.sections).filter((s) => heading(s?.heading) && blocks(s?.blocks));
+  const sections = rows(json?.sections)
+    .map((s, i) => ({ heading: s?.heading, blocks: ownBlocks(s?.blocks, rows(outline?.sections)[i]) }))
+    .filter((s) => heading(s.heading) && blocks(s.blocks));
   // If the AI merged sections, what belonged to the missing ones goes to the last one
   const boxes = (i) => (i === sections.length - 1 ? extras.slice(i).flat() : extras[i] || []);
-  const takeaways = lines(json?.keyTakeaways, 400, 6).map((t) => `- ${t.replace(/^[-*•]\s+/, '')}`);
+  const takeaways = lines(json?.keyTakeaways, 400, 8).map((t) => `- ${t.replace(/^[-*•]\s+/, '')}`);
   const faqs = rows(json?.faqs).filter((f) => heading(f?.question) && oneLine(f?.answer, 3000));
   return [
     blocks(json?.introduction),
@@ -261,7 +279,7 @@ export function buildArticle(json, outline = {}) {
     .filter(Boolean)
     .join('\n\n')
     // T1 is our own label; readers just see a table under the text
-    .replace(/\s*[([]T\d[)\]]/g, '')
+    .replace(/[ \t]*(?:\[(?:(?:table|note|visual|cta)\s+)?[TNVC]\d\]|\((?:(?:table|note|visual|cta)\s+)?[TNVC]\d\))/gi, '')
     .replace(/\b(?:the )?table T\d\b/gi, (m) => (/^[A-Z]/.test(m) && !/^Table/.test(m) ? 'The table below' : 'the table below'))
     .replace(/(^|[.!?]\s+)the table below/gm, '$1The table below');
 }
@@ -288,16 +306,19 @@ export function cleanLinks(markdown, allowedUrls, host) {
  * Sentences a person must verify: they quote an outside source, or contain a figure,
  * year, price or percentage that is not in the material the writer was given.
  */
-export function sentencesToCheck(article, material, limit = 20) {
-  const known = new Set(numbersIn(wordsToDigits(material)));
+export function sentencesToCheck(article, material, limit = 40) {
+  const given = wordsToDigits(material);
+  const known = new Set(numbersIn(given));
+  const knownDurations = new Set(durationsIn(given));
   const out = [];
   for (const line of String(article || '').split('\n')) {
     if (line.startsWith('> [!VISUAL]')) continue; // an instruction for the designer, not text for readers
     const text = line.replace(/^> \[!\w+\]\s*/, '').replace(/^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+|>\s*)/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`|]/g, ' ').replace(/\s+/g, ' ').trim();
     for (const sentence of text.split(/(?<=[.!?])\s+(?=\S)/)) {
-      const unknown = numbersIn(wordsToDigits(sentence)).filter((x) => !known.has(x));
+      const digits = wordsToDigits(sentence);
+      const unknown = numbersIn(digits).filter((x) => !known.has(x));
       // Small counts such as "3 steps" are fine; prices, percentages and bigger numbers are claims
-      if (OUTSIDE_SOURCE.test(sentence) || unknown.some((x) => Number(x) > 12 || /[%$€£₹]|\bpercent\b|\btimes\b|\d\s*x\b/i.test(sentence))) out.push(sentence.slice(0, 300));
+      if (OUTSIDE_SOURCE.test(sentence) || durationsIn(digits).some((d) => !knownDurations.has(d)) || unknown.some((x) => Number(x) > 12 || /[%$€£₹]|\bpercent\b|\btimes\b|\d\s*x\b/i.test(digits))) out.push(sentence.slice(0, 300));
     }
   }
   return [...new Set(out)].slice(0, limit);

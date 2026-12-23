@@ -48,12 +48,12 @@ describe('Blog outlines and text', () => {
     title: 'T',
     angle: '',
     keyTakeaways: ['1', '2', '3'],
-    sections: ['1', '2', '3'].map((heading) => ({ heading, points: ['x'], subheadings: ['Sub'] })),
+    sections: ['1', '2', '3', '4', '5', '6', '7'].map((heading) => ({ heading, points: ['x'], subheadings: ['Sub'] })),
     tables: [{ section: 1, title: 'Table 1', columns: ['A', 'B'] }, { section: 9, title: 'Table 2', columns: ['A', 'B'] }],
     visuals: [{ section: 2, kind: 'Diagram', title: 'Flow', shows: 'Three boxes' }],
     notes: [{ section: 2, text: 'Tip: careful.' }],
     ctas: [{ section: 2, title: 'Talk', text: 'Now.', button: 'Go', page: 'P1' }, { section: 3, title: 'End', text: 'Now.', button: 'Go', page: 'P9' }],
-    faqs: ['Why?', 'How?', 'When?'],
+    faqs: ['Why?', 'How?', 'When?', 'Who?', 'Where?'],
     links: ['P1', 'P8'],
   });
 
@@ -70,7 +70,7 @@ describe('Blog outlines and text', () => {
 
   it('puts every part in its section, and buttons only on known pages', () => {
     const [o] = checkOutlines([full()], pages, 'https://site.com/');
-    expect(o.sections.map((s) => s.extras.map((x) => x.id))).toEqual([['T1'], ['N1', 'V1', 'C1'], ['T2']]);
+    expect(o.sections.map((s) => s.extras.map((x) => x.id))).toEqual([['T1'], ['N1', 'V1', 'C1'], [], [], [], [], ['T2']]);
     expect(o.sections[1].extras[2].url).toBe('https://site.com/a');
     expect(o.finalCta).toMatchObject({ id: 'C2', url: 'https://site.com/' });
   });
@@ -80,7 +80,7 @@ describe('Blog outlines and text', () => {
     const json = {
       introduction: ['As shown in Table T1, hi. Table T2 (T2) helps.'],
       keyTakeaways: ['One.', 'Two.', 'Three.'],
-      sections: o.sections.map((s) => ({ heading: s.heading, blocks: ['### Sub', 'Text.'] })),
+      sections: o.sections.map((s) => ({ heading: s.heading, blocks: ['### Sub', 'Text. [CTA C1]', '- Text again.', 'Visual V1: Flow. Boxes', '**[CTA C1]**: Talk. Now.', '| a | b |\n|---|---|\n| 1 | 2 |'] })),
       tables: [{ id: 'T1', rows: [['A', 'b'], ['a|b', 'c'], ['d']  , ['e', 'f', 'g'], ['h', 'i']] }, { id: 'T2', rows: [['1', '2'], ['3', '4']] }],
       notes: [],
       ctas: [{ id: 'C1', text: 'Talk. Better text.' }],
@@ -92,6 +92,8 @@ describe('Blog outlines and text', () => {
     expect(article).toMatch(/^As shown in the table below, hi\. The table below helps\.\n/);
     expect(article).toContain('## Key takeaways\n\n- One.');
     expect(article).toContain('**Table 1**\n\n| A | B |\n| --- | --- |\n| a / b | c |\n| e | f |\n| h | i |');
+    expect(article.match(/\| 1 \| 2 \|/g)).toHaveLength(6); // planned table once, and the sections without one keep theirs
+    expect(article).not.toMatch(/C1|V1|Text again/);
     expect(article).toContain('> [!NOTE] Careful.');
     expect(article).toContain('> [!VISUAL] Flow | Diagram: Three boxes');
     expect(article).toContain('> [!CTA] Talk | Better text. | [Go](https://site.com/a)');
@@ -99,6 +101,7 @@ describe('Blog outlines and text', () => {
     expect(articleWeaknesses(json, o)).toEqual([expect.stringContaining('only')]);
     const copied = json.sections.map((s) => ({ ...s, blocks: ['- x', '- X.', 'word '.repeat(500)] }));
     expect(articleWeaknesses({ ...json, sections: copied }, o)).toEqual([expect.stringContaining('copied')]);
+    expect(articleWeaknesses({ ...json, sections: json.sections.map((s) => ({ ...s, blocks: ['word '.repeat(300)] })) }, o)).toEqual([]);
     expect(articleGaps({ ...json, tables: [], keyTakeaways: [] }, o)).toHaveLength(3);
   });
 
@@ -112,6 +115,7 @@ describe('Blog outlines and text', () => {
   it('lists sentences with figures that are not in the material', () => {
     const checks = sentencesToCheck('## Intro\nIt takes 3 steps. **About 74%** of teams agree. We serve 500 clients.\n1. Costs $9 a month.', 'We serve 500 clients');
     expect(checks).toEqual(['About 74% of teams agree.', 'Costs $9 a month.']);
+    expect(sentencesToCheck('It pays back within six to nine months. Wait 3 weeks. Do one of two things. We have 5 years of work.', 'Top 9 tips, 6 people, 5 years')).toEqual(['It pays back within six to nine months.', 'Wait 3 weeks.']);
   });
 
   it('also finds figures written as words and quoted sources', () => {
@@ -131,7 +135,7 @@ describe('Blog outlines and text', () => {
 });
 
 describe('Blog steps', () => {
-  const post = { id: 'p1', status: 'outlined', title: 'T', keyword: 'k', outlines: JSON.stringify([{ title: 'T', angle: '', sections: [], faqs: [], links: [] }]), evidence: '[]' };
+  const post = { id: 'p1', status: 'outlined', title: 'T', keyword: 'k', outlines: JSON.stringify([{ title: 'T', angle: '', sections: ['A', 'B', 'C', 'D', 'E', 'F'].map((heading) => ({ heading, points: [], subheadings: [] })), faqs: [], links: [] }]), evidence: '[]' };
   const setup = (claimed = 1) => {
     jest.spyOn(geminiService, 'isConfigured').mockReturnValue(true);
     jest.spyOn(prisma.website, 'findFirst').mockResolvedValue({ id: 'w', name: 'Site', domain: 'site.com' });
@@ -149,12 +153,40 @@ describe('Blog steps', () => {
 
   it('saves the draft only for its own job', async () => {
     const update = setup();
-    jest.spyOn(geminiService, 'generateJson').mockResolvedValue({ json: { sections: [{ heading: 'H', blocks: ['word '.repeat(500)] }], metaTitle: 'M', metaDescription: 'D', slug: 'My Slug!' }, model: 'gemini-3.8-flash', inputTokens: 10, outputTokens: 5 });
+    jest.spyOn(geminiService, 'generateJson').mockResolvedValue({ json: { sections: Array(4).fill({ heading: 'H', blocks: ['word '.repeat(500)] }), metaTitle: 'M', metaDescription: 'D', slug: 'My Slug!' }, model: 'gemini-3.8-flash', inputTokens: 10, outputTokens: 5 });
     await blogService.write('ws', 'w', 'p1', { outline: 0 });
     await blogService.lastJob;
     const saved = update.mock.calls.at(-1)[0];
     expect(saved.where.jobToken).toBe(update.mock.calls[0][0].data.jobToken);
     expect(saved.data).toMatchObject({ status: 'draft', slug: 'my-slug' });
+  });
+
+  it('writes the blog in parts that see the text so far, and adds up the cost', async () => {
+    const update = setup();
+    const ask = jest.spyOn(geminiService, 'generateJson').mockImplementation(async ({ input }) => ({
+      json: input.includes('Write these')
+        ? { sections: ['A', 'B', 'C', 'D', 'E', 'F'].slice(...(input.includes('Nothing yet') ? [0, 3] : [3, 6])).map((h) => ({ heading: 'Other', blocks: [`Body${h} ${'word '.repeat(320)}`] })) }
+        : { introduction: ['Hello.'], metaTitle: 'M', metaDescription: 'D', slug: 's' },
+      model: 'gemini-3.8-flash',
+      inputTokens: 10,
+      outputTokens: 5,
+    }));
+    await blogService.write('ws', 'w', 'p1', { outline: 0 });
+    await blogService.lastJob;
+    expect(ask).toHaveBeenCalledTimes(3);
+    expect(ask.mock.calls[1][0].input).toContain('BodyC');
+    const { data } = update.mock.calls.at(-1)[0];
+    expect(data.article.match(/^## \w|Body\w/gm)).toEqual(['## A', 'BodyA', '## B', 'BodyB', '## C', 'BodyC', '## D', 'BodyD', '## E', 'BodyE', '## F', 'BodyF']);
+    expect(data).toMatchObject({ status: 'draft', inputTokens: { increment: 30 }, outputTokens: { increment: 15 } });
+  });
+
+  it('stops paying when a newer job took over', async () => {
+    const update = setup();
+    update.mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 });
+    const ask = jest.spyOn(geminiService, 'generateJson').mockResolvedValue({ json: { sections: Array(4).fill({ heading: 'H', blocks: ['word '.repeat(320)] }) }, model: 'm', inputTokens: 1, outputTokens: 1 });
+    await blogService.write('ws', 'w', 'p1', { outline: 0 });
+    await blogService.lastJob;
+    expect(ask).toHaveBeenCalledTimes(1);
   });
 
   it('asks once more when parts are missing, and counts both answers', async () => {
@@ -163,6 +195,17 @@ describe('Blog steps', () => {
     expect(ask.mock.calls[1][0].input).toContain('It lacked: a table');
     expect(missing).toEqual([]);
     expect(res).toMatchObject({ json: { n: 2 }, inputTokens: 4, outputTokens: 6 });
+  });
+
+  it('keeps the first answer when asking again fails', async () => {
+    jest.spyOn(blogService, 'ask').mockResolvedValueOnce({ json: { n: 1 } }).mockRejectedValueOnce(new Error('Gemini (HTTP 503): busy'));
+    expect(await blogService.askComplete({ input: 'x' }, () => ['depth'])).toEqual({ res: { json: { n: 1 } }, missing: ['depth'] });
+  });
+
+  it('does not ask a model again after its limit for today is reached', async () => {
+    const ask = jest.spyOn(geminiService, 'generateJson').mockRejectedValue(new Error('Gemini (HTTP 429): limit: 20 requests per day'));
+    await expect(blogService.ask({ input: 'x' }, [1, 1])).rejects.toThrow('per day');
+    expect(ask).toHaveBeenCalledTimes(3);
   });
 
   it('uses the backup models when the main one stays overloaded', async () => {

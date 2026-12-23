@@ -446,7 +446,7 @@ function PostDetail({ args, canEdit, onBack }) {
 
           <ErrorNote>{post.error || (actionError && errorText(actionError))}</ErrorNote>
           {post.status === 'outlining' && <Working>Making 4 outlines. This takes one to three minutes; you can leave this page.</Working>}
-          {post.status === 'writing' && <Working>Writing the full blog. This can take a few minutes; you can leave this page.</Working>}
+          {post.status === 'writing' && <Working>Writing the full blog, a few sections at a time. This can take up to 10 minutes; you can leave this page.</Working>}
 
           {!isBusy(post) && post.status !== 'approved' && post.status !== 'rejected' && <Notes key={post.id} post={post} canEdit={canEdit} args={args} />}
 
