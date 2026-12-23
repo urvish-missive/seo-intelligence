@@ -17,7 +17,7 @@ import { geminiService } from '../ai/services/gemini.service.js';
 import { brandMatcher, brandTermsFor } from '../analytics/brandQuery.js';
 import { queryRowsByMonth } from '../analytics/gscQueryRollup.js';
 import { openPage, pageKey, pageText, siteHost } from '../notifications/pageWatch.js';
-import { buildArticle, candidateQueries, checkOutlines, checkTopics, cleanLinks, costUsd, oneLine, sentencesToCheck, slugify, topicKey, wordCount } from './blogText.js';
+import { articleGaps, articleWeaknesses, buildArticle, candidateQueries, checkOutlines, checkTopics, cleanLinks, costUsd, oneLine, sentencesToCheck, slugify, topicKey, wordCount } from './blogText.js';
 
 const DAYS = 90;
 const MAX_ASK_MS = 10 * 60 * 1000; // stop trying other models after this; must stay well under STALE_MS
@@ -38,18 +38,37 @@ const restingStatus = (post) => {
 };
 
 const text = { type: 'string' };
-const list = (items) => ({ type: 'array', items });
+const number = { type: 'integer' };
+const list = (items, minItems) => ({ type: 'array', items, ...(minItems ? { minItems } : {}) });
 const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties) });
 const TOPICS_SCHEMA = object({ topics: list(object({ title: text, mainQuery: text, relatedQueries: list(text), reason: text })) });
 const OUTLINES_SCHEMA = object({
-  outlines: list(object({ name: text, title: text, angle: text, sections: list(object({ heading: text, points: list(text) })), faqs: list(text), links: list(text) })),
+  outlines: list(
+    object({
+      name: text,
+      title: text,
+      angle: text,
+      keyTakeaways: list(text, 3),
+      sections: list(object({ heading: text, points: list(text), subheadings: list(text) }), 5),
+      tables: list(object({ section: number, title: text, columns: list(text, 2) }), 2),
+      visuals: list(object({ section: number, kind: text, title: text, shows: text }), 1),
+      notes: list(object({ section: number, text }), 1),
+      ctas: list(object({ section: number, title: text, text, button: text, page: text }), 2),
+      faqs: list(text, 3),
+      links: list(text),
+    })
+  ),
 });
 const ARTICLE_SCHEMA = object({
   metaTitle: text,
   metaDescription: text,
   slug: text,
   introduction: list(text),
+  keyTakeaways: list(text, 3),
   sections: list(object({ heading: text, blocks: list(text) })),
+  tables: list(object({ id: text, rows: list(list(text)) })),
+  notes: list(object({ id: text, text })),
+  ctas: list(object({ id: text, text })),
   faqs: list(object({ question: text, answer: text })),
   closingHeading: text,
   closing: list(text),
@@ -73,8 +92,15 @@ const OUTLINES_SYSTEM = [
   'You are a senior content editor. Write 4 clearly different outlines for one blog topic, so the client can pick one.',
   'Rules:',
   '- Differ in angle and reader, not just wording. For example: practical step-by-step guide, decision guide for buyers, comparison, mistakes to avoid.',
-  '- name: the angle in 2-5 words. title: the blog title for that angle, under 65 characters. angle: one sentence on who it is for and what they get.',
+  '- name: the angle in 2-5 words. title: the blog title for that angle, under 65 characters; a number in it must match the number of sections it counts. angle: one sentence on who it is for and what they get.',
   '- sections: 5-9 sections in reading order, each with a specific heading and 2-5 points it must cover. Answer the main query early.',
+  '- subheadings: 2-3 specific subheadings inside a section. At least three sections need them; use [] for a short section.',
+  '- keyTakeaways: 3-5 short, specific conclusions the reader will remember. Not a list of the sections.',
+  '- tables: 2-3 different tables that really help the reader compare or decide, such as options against criteria, steps against owner and output, or a checklist. columns: 2-5 column names. Never plan a table that needs statistics or prices we do not have.',
+  '- visuals: 1-3 graphics a designer can make, such as a process diagram, comparison graphic, checklist or framework. kind: the type of graphic. shows: exactly what to draw and the labels on it, without made-up numbers.',
+  '- notes: 1-2 short notes with a caution, exception or tip the reader could easily miss.',
+  '- ctas: 2-3 calls to action. The first ones go inside the blog and fit what the reader has just read; the last one closes the blog. title: a short headline. text: one sentence. button: 2-4 words. page: id of the existing page the button opens.',
+  '- section, for tables, visuals, notes and ctas, is the number of the section it belongs to; the first section is 1. Spread them over the blog.',
   '- faqs: 3-5 real questions not already answered by a section.',
   '- links: ids of existing pages (such as P3) worth linking to from this blog, up to 5. Use only ids from the list.',
   '- Only describe the company, its products and features as the website text does. Do not invent any.',
@@ -86,7 +112,11 @@ const ARTICLE_SYSTEM = [
   'Rules:',
   '- 1200-1800 words in total. Do not repeat the blog title; it is added separately.',
   '- introduction, blocks and closing are lists. Each entry is exactly one paragraph, one "### subheading", one "- list item", one "1. numbered item" or one "| table | row |" (second row "|---|---|"). Never put two of these in one entry.',
-  '- Follow the outline. Answer the main query in the introduction. Put the questions in faqs, not in sections. closing is short, with one next step.',
+  '- Follow the outline: write every section, in the same order, and use its subheadings as "### subheading" entries with text under each.',
+  '- The points in the outline are instructions to you. Never copy them into the blog: explain each one in your own full sentences, with the reason, how to do it, or an example. Each section needs 120-250 words, mostly paragraphs.',
+  '- Answer the main query in the introduction. keyTakeaways: 3-5 one-sentence conclusions. Put the questions in faqs, with a complete answer, not in sections. closing is one or two short paragraphs without a button or booking request, because the last CTA follows it.',
+  '- tables: fill every planned table. id: its id, such as T1. rows: 3-7 rows, each with one short cell per planned column, in the same order. Do not repeat the column names. Refer to it in the section text as "the table below", never by its id, and do not write it in blocks too.',
+  '- notes: the final text of every planned note, one or two sentences. ctas: one persuasive sentence for every planned CTA, without hype and without repeating its headline. Use the planned ids. Do not write notes, CTAs or visuals in blocks; they are placed for you.',
   '- Be concrete and useful. Short paragraphs, lists and tables only where they help. No filler, no hype, no "in today\'s fast-paced world".',
   '- Do not name studies, surveys or other companies as sources. Do not state statistics, prices, dates, study results, customer names or quotes unless they are in the material you were given. Explain without numbers instead.',
   '- Only describe the company, its products and features as the website text or the client\'s notes do.',
@@ -228,6 +258,19 @@ export class BlogService {
     }
   }
 
+  /** Ask once more when the answer lacks required parts, unless the first answer already took long. */
+  async askComplete(options, gaps) {
+    const started = Date.now();
+    const first = await this.ask(options);
+    const missing = gaps(first.json);
+    if (!missing.length || Date.now() - started > 2 * 60 * 1000) return { res: first, missing };
+    logger.info(`[Blog] asking again, missing: ${missing.join(', ')}`);
+    const again = await this.ask({ ...options, input: `${options.input}\n\nYour last answer was not usable. It lacked: ${missing.join('; ')}. Give the complete answer now, with every required part.` }, []);
+    // Both answers are paid for
+    const res = { ...again, inputTokens: first.inputTokens + again.inputTokens, outputTokens: first.outputTokens + again.outputTokens };
+    return { res, missing: gaps(again.json) };
+  }
+
   // ── 1. Topics ─────────────────────────────────────────────────────────────
   async findTopics(workspaceId, websiteId) {
     this.requireAi();
@@ -360,15 +403,17 @@ export class BlogService {
     // Once there is an article, its outline stays as it is
     await this.startJob(post, { from: ['topic', 'outlined'], busy: 'outlining', done: 'outlined' }, async () => {
       const [pages, site] = await Promise.all([this.existingPages(website, 150), this.siteMaterial(website)]);
-      const res = await this.ask({
+      const home = `https://${siteHost(website.domain)}/`;
+      const complete = (answer) => checkOutlines(answer, pages, home);
+      const { res, missing } = await this.askComplete({
         system: OUTLINES_SYSTEM,
         thinking: 'medium',
-        maxOutputTokens: 24000,
+        maxOutputTokens: 32000,
         schema: OUTLINES_SCHEMA,
         input: [`Company: ${website.name} (${website.domain})`, this.brief(post), data('Website text', site || 'Not available'), data('Existing pages', pages.map((p) => `${p.id} ${p.path}`).join('\n') || 'None')].join('\n\n'),
-      });
-      const outlines = checkOutlines(res.json?.outlines, pages);
-      if (outlines.length < 3) throw new Error('Gemini returned incomplete outlines. Please try again.');
+      }, (answer) => (complete(answer?.outlines).length < 3 ? ['some outlines without 3 key takeaways, 2 sections with subheadings, 2 tables with columns, 1 visual, 1 note, 2 CTAs or 3 FAQs'] : []));
+      const outlines = complete(res.json?.outlines);
+      if (missing.length) throw new Error('Gemini returned incomplete outlines. Please try again.');
       return { outlines: JSON.stringify(outlines), chosenOutline: null, usage: res };
     });
   }
@@ -379,6 +424,16 @@ export class BlogService {
       data('Search queries it must answer (main one first)', json(post.evidence, []).map((q) => q.query).join('\n') || post.keyword),
       ...(post.notes ? [data("Client's notes", post.notes)] : []),
     ].join('\n\n');
+  }
+
+  extraPlan(x) {
+    if (x.type === 'table') return `[Table ${x.id}] ${x.title}. Columns: ${x.columns.join(' | ')}`;
+    if (x.type === 'cta') return `[CTA ${x.id}] ${x.title}. ${x.detail}`;
+    return `[${x.type === 'note' ? 'Note' : 'Visual'} ${x.id}] ${[x.title, x.detail].filter(Boolean).join('. ')}`;
+  }
+
+  sectionPlan(s) {
+    return [`## ${s.heading}`, ...s.points.map((p) => `- ${p}`), ...(s.subheadings || []).map((h) => `### ${h}`), ...(s.extras || []).map((x) => this.extraPlan(x))].join('\n');
   }
 
   // ── 3. Full blog ──────────────────────────────────────────────────────────
@@ -392,12 +447,15 @@ export class BlogService {
       const input = [
         `Company: ${website.name} (${website.domain})`,
         this.brief(post),
-        data('Approved outline', [`Title: ${outline.title}`, outline.angle, ...outline.sections.map((s) => `## ${s.heading}\n${s.points.map((p) => `- ${p}`).join('\n')}`), `FAQ:\n${outline.faqs.map((f) => `- ${f}`).join('\n')}`].join('\n')),
+        data('Approved outline', [`Title: ${outline.title}`, outline.angle, `Key takeaways:\n${(outline.keyTakeaways || []).map((k) => `- ${k}`).join('\n')}`, ...outline.sections.map((s) => this.sectionPlan(s)), ...(outline.finalCta ? [`At the end, after the closing:\n${this.extraPlan(outline.finalCta)}`] : []), `FAQ:\n${outline.faqs.map((f) => `- ${f}`).join('\n')}`].join('\n')),
         data('Pages you may link to', outline.links.join('\n') || 'None'),
         data('Website text', site || 'Not available'),
       ].join('\n\n');
-      const res = await this.ask({ system: ARTICLE_SYSTEM, thinking: 'medium', maxOutputTokens: 32000, schema: ARTICLE_SCHEMA, input });
-      const { article } = cleanLinks(buildArticle(res.json), outline.links, siteHost(website.domain));
+      const { res } = await this.askComplete({ system: ARTICLE_SYSTEM, thinking: 'medium', maxOutputTokens: 32000, schema: ARTICLE_SCHEMA, input }, (answer) => [...articleGaps(answer, outline), ...articleWeaknesses(answer, outline)]);
+      const missing = articleGaps(res.json, outline);
+      if (missing.length) throw new Error(`Gemini left out parts of the outline (${missing.join(', ')}). Please try again.`);
+      const buttons = [...outline.sections.flatMap((s) => s.extras || []), outline.finalCta].map((x) => x?.url).filter(Boolean);
+      const { article } = cleanLinks(buildArticle(res.json, outline), [...outline.links, ...buttons], siteHost(website.domain));
       if (wordCount(article) < 400) throw new Error('Gemini returned an incomplete blog. Please try again.');
       return {
         title: outline.title,

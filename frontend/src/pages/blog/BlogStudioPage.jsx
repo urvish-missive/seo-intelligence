@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, Copy, Download, Loader2, PenLine, RefreshCw, RotateCcw, Search, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, Copy, Download, Image, Lightbulb, Loader2, MousePointerClick, PenLine, RefreshCw, RotateCcw, Search, Sparkles, Table2 } from 'lucide-react';
 import { selectActiveWorkspace, selectCurrentRole } from '../../features/auth/authSlice.js';
 import { useClientWebsites } from '../../features/clients/clientFilterSlice.js';
 import { useConfirm } from '../../components/common/ConfirmDialog.jsx';
@@ -19,7 +19,7 @@ import {
   useUpdateBlogPostMutation,
   useWriteBlogMutation,
 } from '../../features/blog/blogApi.js';
-import { markdownToHtml } from '../../features/blog/blogHtml.js';
+import { markdownToHtml, visualsToAdd } from '../../features/blog/blogHtml.js';
 
 const POLL_MS = 4000;
 const errorText = (e) => e?.data?.error?.message || e?.data?.message || e?.message || 'Something went wrong.';
@@ -46,6 +46,8 @@ const ARTICLE = [
   '[&_h2]:text-lg [&_h2]:font-bold [&_h2]:text-surface-900 [&_h2]:mt-7 [&_h2]:mb-2 [&_h3]:text-base [&_h3]:font-semibold [&_h3]:text-surface-900 [&_h3]:mt-5 [&_h3]:mb-1.5',
   '[&_p]:my-3 [&_ul]:list-disc [&_ol]:list-decimal [&_ul]:pl-5 [&_ol]:pl-5 [&_li]:my-1 [&_a]:text-brand-600 [&_a]:underline [&_blockquote]:border-l-4 [&_blockquote]:border-surface-200 [&_blockquote]:pl-3',
   '[&_table]:block [&_table]:overflow-x-auto [&_table]:my-4 [&_th]:text-left [&_th]:bg-surface-50 [&_th]:font-semibold [&_th]:px-3 [&_th]:py-2 [&_td]:px-3 [&_td]:py-2 [&_th]:border [&_td]:border [&_th]:border-surface-200 [&_td]:border-surface-200',
+  '[&_blockquote]:my-5 [&_.blog-note]:border-amber-400 [&_.blog-note]:bg-amber-50 [&_.blog-note]:px-4 [&_.blog-note]:py-1 [&_.blog-cta]:border-brand-600 [&_.blog-cta]:bg-brand-50 [&_.blog-cta]:px-4 [&_.blog-cta]:py-1',
+  '[&_.blog-visual]:border [&_.blog-visual]:border-dashed [&_.blog-visual]:border-surface-400 [&_.blog-visual]:bg-surface-50 [&_.blog-visual]:rounded-lg [&_.blog-visual]:px-4 [&_.blog-visual]:py-1',
 ].join(' ');
 
 function ErrorNote({ children }) {
@@ -135,7 +137,7 @@ function GoogleCheck({ post, canEdit, args }) {
   const [check, { isLoading, error }] = useCheckBlogGoogleMutation();
   const r = post.research;
   return (
-    <details className="card" open={!!r || isLoading}>
+    <details className="card" open={!!r || isLoading || !!error}>
       <summary className="px-4 py-3 text-sm font-semibold text-surface-900 cursor-pointer">What Google shows now (optional)</summary>
       <div className="px-4 pb-4 space-y-3">
         <p className="text-xs text-surface-500">For your own reading. Google does not allow its search answers to be reused in new content, so the writer does not see this. Needs a paid Gemini key.</p>
@@ -190,6 +192,32 @@ function Notes({ post, canEdit, args }) {
   );
 }
 
+const EXTRAS = {
+  table: [Table2, 'Table'],
+  visual: [Image, 'Visual graphic'],
+  note: [Lightbulb, 'Note'],
+  cta: [MousePointerClick, 'CTA'],
+};
+const pathOf = (url) => String(url || '').replace(/^https?:\/\/[^/]+/, '') || '/';
+
+/** A planned table, graphic, note or CTA */
+function Extra({ item }) {
+  const [Icon, label] = EXTRAS[item.type] || EXTRAS.note;
+  return (
+    <span className="flex gap-2 mt-1.5 px-2.5 py-1.5 rounded-md bg-surface-50 border border-surface-200 text-xs text-surface-600">
+      <Icon className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-brand-600" aria-hidden="true" />
+      <span className="min-w-0 break-words">
+        <strong className="text-surface-900">{label}{item.title ? ': ' : ''}</strong>
+        {item.title && <span className="text-surface-900">{item.title}</span>}
+        {item.kind && <> ({item.kind})</>}
+        {item.columns && <span className="block">Columns: {item.columns.join(' | ')}</span>}
+        {item.detail && <span className="block">{item.detail}</span>}
+        {item.type === 'cta' && <span className="block">Button: {item.button}{item.url && <> → {pathOf(item.url)}</>}</span>}
+      </span>
+    </span>
+  );
+}
+
 function Outlines({ post, canEdit, onWrite, pending }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -200,16 +228,37 @@ function Outlines({ post, canEdit, onWrite, pending }) {
             <h3 className="text-base font-semibold text-surface-900 mt-2">{o.title}</h3>
             <p className="text-xs text-surface-600 mt-1">{o.angle}</p>
           </div>
-          <ol className="list-decimal pl-5 space-y-2 text-sm text-surface-900 flex-1">
+          {o.keyTakeaways?.length > 0 && (
+            <div className="text-xs text-surface-600">
+              <strong className="text-surface-900">Key takeaways</strong>
+              <ul className="list-disc pl-5 mt-1 space-y-0.5">{o.keyTakeaways.map((k) => <li key={k}>{k}</li>)}</ul>
+            </div>
+          )}
+          <ol className="list-decimal pl-5 space-y-3 text-sm text-surface-900 flex-1">
             {o.sections.map((s, k) => (
               <li key={k}>
                 <span className="font-medium">{s.heading}</span>
                 <span className="block text-xs text-surface-500 mt-0.5">{s.points.join(' · ')}</span>
+                {s.subheadings?.length > 0 && (
+                  <ul className="list-disc pl-4 mt-1 text-xs text-surface-800">{s.subheadings.map((h) => <li key={h}>{h}</li>)}</ul>
+                )}
+                {s.extras?.map((x) => <Extra key={x.id} item={x} />)}
               </li>
             ))}
           </ol>
-          {o.faqs.length > 0 && <p className="text-xs text-surface-600"><strong>FAQ:</strong> {o.faqs.join(' ')}</p>}
-          {o.links.length > 0 && <p className="text-xs text-surface-600 break-words"><strong>Links to:</strong> {o.links.map((l) => l.replace(/^https?:\/\/[^/]+/, '') || '/').join(', ')}</p>}
+          {o.faqs.length > 0 && (
+            <div className="text-xs text-surface-600">
+              <strong className="text-surface-900">FAQs</strong>
+              <ul className="list-disc pl-5 mt-1 space-y-0.5">{o.faqs.map((f) => <li key={f}>{f}</li>)}</ul>
+            </div>
+          )}
+          {o.finalCta && (
+            <div className="text-xs text-surface-600">
+              <strong className="text-surface-900">At the end</strong>
+              <Extra item={o.finalCta} />
+            </div>
+          )}
+          {o.links.length > 0 && <p className="text-xs text-surface-600 break-words"><strong>Links to:</strong> {o.links.map(pathOf).join(', ')}</p>}
           {canEdit && (
             <button type="button" className="btn-primary btn-sm self-start" disabled={pending} onClick={() => onWrite(i)}>
               <PenLine className="w-4 h-4" /> {post.article ? 'Rewrite with this outline' : 'Approve and write blog'}
@@ -230,6 +279,7 @@ function Article({ post, canEdit, args, onDirty }) {
   const [copied, setCopied] = useState('');
   const [update, { isLoading, error }] = useUpdateBlogPostMutation();
   const html = useMemo(() => markdownToHtml(form.article), [form.article]);
+  const visuals = visualsToAdd(form.article);
   const changed = FIELDS.some((k) => form[k] !== (post[k] || ''));
   const draft = post.status === 'draft' && canEdit;
   useEffect(() => onDirty(changed), [changed]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -275,6 +325,14 @@ function Article({ post, canEdit, args, onDirty }) {
           <p className="font-semibold">Check these before you approve ({post.checks.length})</p>
           <p className="text-xs mt-0.5">They quote outside sources, or contain figures that are not on the website or in your notes. Confirm, change or remove them.</p>
           <ul className="list-disc pl-5 mt-2 space-y-1 text-xs">{post.checks.map((c) => <li key={c}>{c}</li>)}</ul>
+        </div>
+      )}
+      {visuals > 0 && (
+        <div className="p-4 rounded-lg bg-brand-50 border border-brand-200 text-sm text-surface-800 flex gap-2">
+          <Image className="w-4 h-4 flex-shrink-0 mt-0.5 text-brand-600" aria-hidden="true" />
+          <span>
+            <strong>{visuals} {visuals === 1 ? 'graphic' : 'graphics'} to add.</strong> Each dashed box says what to draw. Replace the box with the finished image in WordPress before you publish.
+          </span>
         </div>
       )}
       <div className="card p-4 grid grid-cols-1 md:grid-cols-2 gap-3">

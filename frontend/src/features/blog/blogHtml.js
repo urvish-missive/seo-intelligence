@@ -12,6 +12,17 @@ function inline(text) {
     .replace(/`([^`]+)`/g, '<code>$1</code>');
 }
 
+/** "> [!CTA] title | text | [button](url)" and friends. Quotes, because WordPress keeps those when pasted. */
+function box(kind, text) {
+  const [title, ...rest] = text.split(' | ').map((t) => inline(t.trim()));
+  const p = (t) => `<p>${t}</p>`;
+  if (kind === 'NOTE') return `<blockquote class="blog-note"><p><strong>Note:</strong> ${inline(text)}</p></blockquote>`;
+  if (kind === 'VISUAL') return `<blockquote class="blog-visual"><p><strong>[Add graphic: ${title}]</strong></p>${rest.map(p).join('')}</blockquote>`;
+  return `<blockquote class="blog-cta"><p><strong>${title}</strong></p>${rest.map(p).join('')}</blockquote>`;
+}
+/** Graphics that still have to be made and put in the blog. */
+export const visualsToAdd = (markdown) => (String(markdown || '').match(/^\s*> \[!VISUAL\]/gm) || []).length;
+
 const cells = (line) => line.replace(/^\||\|$/g, '').split('|').map((c) => inline(c.trim()));
 
 export function markdownToHtml(markdown) {
@@ -51,7 +62,10 @@ export function markdownToHtml(markdown) {
       if (!/^[\s:|-]+$/.test(line)) add('table', cells(line));
     } else if ((m = line.match(/^[-*•]\s+(.*)$/))) add('ul', inline(m[1]));
     else if ((m = line.match(/^\d+[.)]\s+(.*)$/))) add('ol', inline(m[1]));
-    else if ((m = line.match(/^>\s*(.*)$/))) add('blockquote', inline(m[1]));
+    else if ((m = line.match(/^>\s*\[!(NOTE|CTA|VISUAL)\]\s*(.+)$/))) {
+      flush();
+      out.push(box(m[1], m[2]));
+    } else if ((m = line.match(/^>\s*(.*)$/))) add('blockquote', inline(m[1]));
     else add('p', inline(line));
   });
   flush();

@@ -1,7 +1,7 @@
 // backend/tests/unit/blog-studio.test.js
 import { describe, it, expect, jest, afterEach } from '@jest/globals';
 import axios from 'axios';
-import { buildArticle, candidateQueries, checkOutlines, checkTopics, cleanLinks, costUsd, sentencesToCheck, similarPages, topicKey } from '../../src/modules/blog/blogText.js';
+import { articleGaps, articleWeaknesses, buildArticle, candidateQueries, checkOutlines, checkTopics, cleanLinks, costUsd, sentencesToCheck, similarPages, topicKey } from '../../src/modules/blog/blogText.js';
 import { blogService } from '../../src/modules/blog/blog.service.js';
 import { GeminiService, geminiService } from '../../src/modules/ai/services/gemini.service.js';
 import prisma from '../../src/config/database.js';
@@ -42,11 +42,64 @@ it('points out existing pages about nearly the same thing', () => {
 });
 
 describe('Blog outlines and text', () => {
+  const pages = [{ id: 'P1', url: 'https://site.com/a', path: '/a' }];
+  const full = () => ({
+    name: 'A',
+    title: 'T',
+    angle: '',
+    keyTakeaways: ['1', '2', '3'],
+    sections: ['1', '2', '3'].map((heading) => ({ heading, points: ['x'], subheadings: ['Sub'] })),
+    tables: [{ section: 1, title: 'Table 1', columns: ['A', 'B'] }, { section: 9, title: 'Table 2', columns: ['A', 'B'] }],
+    visuals: [{ section: 2, kind: 'Diagram', title: 'Flow', shows: 'Three boxes' }],
+    notes: [{ section: 2, text: 'Tip: careful.' }],
+    ctas: [{ section: 2, title: 'Talk', text: 'Now.', button: 'Go', page: 'P1' }, { section: 3, title: 'End', text: 'Now.', button: 'Go', page: 'P9' }],
+    faqs: ['Why?', 'How?', 'When?'],
+    links: ['P1', 'P8'],
+  });
+
   it('drops thin outlines and unknown pages', () => {
-    const s = (heading) => ({ heading, points: ['x'] });
-    const out = checkOutlines([{ name: 'A', title: 'T', angle: '', sections: [s('1'), s('2'), s('3')], faqs: ['Why?'], links: ['P1', 'P8'] }, { name: 'B', title: 'T', sections: [s('1')] }], [{ id: 'P1', url: 'https://site.com/a' }]);
+    const out = checkOutlines([full(), { ...full(), sections: full().sections.slice(0, 1) }], pages);
     expect(out).toHaveLength(1);
     expect(out[0].links).toEqual(['https://site.com/a']);
+  });
+
+  it('refuses an outline that lacks any required part', () => {
+    const cut = { keyTakeaways: ['1'], tables: full().tables.slice(1), visuals: [], notes: [], ctas: full().ctas.slice(1), faqs: ['Why?'], sections: full().sections.map((s) => ({ ...s, subheadings: [] })) };
+    for (const [key, value] of Object.entries(cut)) expect([key, checkOutlines([{ ...full(), [key]: value }], pages)]).toEqual([key, []]);
+  });
+
+  it('puts every part in its section, and buttons only on known pages', () => {
+    const [o] = checkOutlines([full()], pages, 'https://site.com/');
+    expect(o.sections.map((s) => s.extras.map((x) => x.id))).toEqual([['T1'], ['N1', 'V1', 'C1'], ['T2']]);
+    expect(o.sections[1].extras[2].url).toBe('https://site.com/a');
+    expect(o.finalCta).toMatchObject({ id: 'C2', url: 'https://site.com/' });
+  });
+
+  it('writes every planned part into the blog, and reports what the AI left out', () => {
+    const [o] = checkOutlines([full()], pages, 'https://site.com/');
+    const json = {
+      introduction: ['As shown in Table T1, hi. Table T2 (T2) helps.'],
+      keyTakeaways: ['One.', 'Two.', 'Three.'],
+      sections: o.sections.map((s) => ({ heading: s.heading, blocks: ['### Sub', 'Text.'] })),
+      tables: [{ id: 'T1', rows: [['A', 'b'], ['a|b', 'c'], ['d']  , ['e', 'f', 'g'], ['h', 'i']] }, { id: 'T2', rows: [['1', '2'], ['3', '4']] }],
+      notes: [],
+      ctas: [{ id: 'C1', text: 'Talk. Better text.' }],
+      faqs: ['x', 'y', 'z'].map((q) => ({ question: q, answer: 'A.' })),
+      closing: ['Bye.'],
+    };
+    expect(articleGaps(json, o)).toEqual([]);
+    const { article } = cleanLinks(buildArticle(json, o), ['https://site.com/a', 'https://site.com/'], 'site.com');
+    expect(article).toMatch(/^As shown in the table below, hi\. The table below helps\.\n/);
+    expect(article).toContain('## Key takeaways\n\n- One.');
+    expect(article).toContain('**Table 1**\n\n| A | B |\n| --- | --- |\n| a / b | c |\n| e | f |\n| h | i |');
+    expect(article).toContain('> [!NOTE] Careful.');
+    expect(article).toContain('> [!VISUAL] Flow | Diagram: Three boxes');
+    expect(article).toContain('> [!CTA] Talk | Better text. | [Go](https://site.com/a)');
+    expect(article.endsWith('> [!CTA] End | Now. | [Go](https://site.com/)')).toBe(true);
+    expect(articleWeaknesses(json, o)).toEqual([expect.stringContaining('only')]);
+    const copied = json.sections.map((s) => ({ ...s, blocks: ['- x', '- X.', 'word '.repeat(500)] }));
+    expect(articleWeaknesses({ ...json, sections: copied }, o)).toEqual([expect.stringContaining('copied')]);
+    expect(articleGaps({ ...json, tables: [], keyTakeaways: [] }, o)).toHaveLength(3);
   });
 
   it('keeps links to known pages only, and removes images and HTML', () => {
@@ -102,6 +155,14 @@ describe('Blog steps', () => {
     const saved = update.mock.calls.at(-1)[0];
     expect(saved.where.jobToken).toBe(update.mock.calls[0][0].data.jobToken);
     expect(saved.data).toMatchObject({ status: 'draft', slug: 'my-slug' });
+  });
+
+  it('asks once more when parts are missing, and counts both answers', async () => {
+    const ask = jest.spyOn(blogService, 'ask').mockResolvedValueOnce({ json: { n: 1 }, inputTokens: 1, outputTokens: 2 }).mockResolvedValueOnce({ json: { n: 2 }, inputTokens: 3, outputTokens: 4 });
+    const { res, missing } = await blogService.askComplete({ input: 'x' }, (a) => (a.n === 1 ? ['a table'] : []));
+    expect(ask.mock.calls[1][0].input).toContain('It lacked: a table');
+    expect(missing).toEqual([]);
+    expect(res).toMatchObject({ json: { n: 2 }, inputTokens: 4, outputTokens: 6 });
   });
 
   it('uses the backup models when the main one stays overloaded', async () => {

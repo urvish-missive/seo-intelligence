@@ -30,6 +30,23 @@
   :where(a:hover) {
     @apply text-brand-700;
   }
+
+  /* Hand cursor on everything clickable. Text boxes keep the text cursor and
+     disabled controls do not get the hand. */
+  a[href],
+  summary,
+  button:not(:disabled),
+  select:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='tab'],
+  [role='option'],
+  [role='menuitem'],
+  [role='switch']:not(:disabled),
+  input:is([type='checkbox'], [type='radio'], [type='file'], [type='color'], [type='range'], [type='date'], [type='month'], [type='time'], [type='submit'], [type='button']):not(:disabled),
+  input::file-selector-button,
+  label:has(input:is([type='checkbox'], [type='radio'], [type='file']):not(:disabled)) {
+    cursor: pointer;
+  }
 }
 
 @layer components {

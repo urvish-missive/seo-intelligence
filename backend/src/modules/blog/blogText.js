@@ -87,23 +87,105 @@ export function checkTopics(topics, candidates, knownKeys, { limit = 10, pages =
   return out;
 }
 
-/** Outlines with real headings; links only to pages we know exist. */
-export function checkOutlines(outlines, pages) {
+const rows = (v) => (Array.isArray(v) ? v : []);
+const lines = (v, max, limit) => [v].flat().map((x) => oneLine(x, max)).filter(Boolean).slice(0, limit);
+/** Text inside a table cell or a marked box, where "|" separates the parts. */
+const part = (v, max) => oneLine(v, max).replace(/\s*\|\s*/g, ' / ');
+
+/** The word "Note:" is added when it is shown. */
+const noteText = (v) => part(v, 500).replace(/^(?:note|tip|caution|important|warning)\s*:\s*/i, '').replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+
+/** What every outline must have. Returns the names of the missing parts. */
+export function outlineGaps(o) {
+  const count = (type) => o.sections.flatMap((s) => s.extras).filter((x) => x.type === type).length;
+  return [
+    o.sections.length < 3 && 'sections',
+    o.sections.filter((s) => s.subheadings.length).length < 2 && 'subheadings',
+    o.keyTakeaways.length < 3 && 'keyTakeaways',
+    count('table') < 2 && 'tables',
+    count('visual') < 1 && 'visuals',
+    count('note') < 1 && 'notes',
+    // One inside the blog and one at the end
+    (count('cta') < 1 || !o.finalCta) && 'ctas',
+    o.faqs.length < 3 && 'faqs',
+  ].filter(Boolean);
+}
+
+/**
+ * Complete outlines only; links and buttons only to pages we know exist.
+ * Tables, visuals, notes and CTAs are placed in the section they belong to.
+ */
+export function checkOutlines(outlines, pages, home = '') {
   const byId = new Map(pages.map((p) => [p.id, p]));
-  return (Array.isArray(outlines) ? outlines : [])
-    .map((o) => ({
-      name: oneLine(o?.name, 120),
-      title: oneLine(o?.title, 200),
-      angle: oneLine(o?.angle, 400),
-      sections: (Array.isArray(o?.sections) ? o.sections : [])
-        .map((s) => ({ heading: oneLine(s?.heading, 200), points: [s?.points].flat().map((p) => oneLine(p, 300)).filter(Boolean).slice(0, 8) }))
+  // Where a button goes when the AI named no valid page
+  const contact = pages.find((p) => /\/(contact|book|get-in-touch|request-a?-?demo|demo)[^/]*\/?$/i.test(p.path || ''))?.url || home;
+  return rows(outlines)
+    .map((o) => {
+      const sections = rows(o?.sections)
+        .map((s) => ({
+          heading: oneLine(s?.heading, 200),
+          points: lines(s?.points, 300, 8),
+          subheadings: lines(s?.subheadings, 200, 5),
+          extras: [],
+        }))
         .filter((s) => s.heading)
-        .slice(0, 15),
-      faqs: [o?.faqs].flat().map((f) => oneLine(f, 200)).filter(Boolean).slice(0, 8),
-      links: [...new Set([o?.links].flat().map(String))].map((id) => byId.get(id)?.url).filter(Boolean).slice(0, 6),
-    }))
-    .filter((o) => o.title && o.sections.length >= 3)
+        .slice(0, 15);
+      const place = (item, section) => sections[Math.min(Math.max(Math.round(Number(section)) || 1, 1), sections.length) - 1].extras.push(item);
+      const cta = (c, i) => ({ id: `C${i + 1}`, type: 'cta', title: part(c.title, 120), detail: part(c.text, 300), button: part(c.button, 40).replace(/[[\]]/g, '') || 'Contact us', url: byId.get(String(c.page))?.url || contact });
+      const ctas = rows(o?.ctas).filter((c) => part(c?.title, 120)).slice(0, 4);
+      if (sections.length) {
+        rows(o?.tables)
+          .filter((t) => part(t?.title, 160) && lines(t?.columns, 80, 6).length >= 2)
+          .slice(0, 4)
+          .forEach((t, i) => place({ id: `T${i + 1}`, type: 'table', title: part(t.title, 160), columns: lines(t.columns, 80, 6).map((c) => part(c, 80)) }, t.section));
+        rows(o?.notes).filter((n) => part(n?.text, 400)).slice(0, 3).forEach((n, i) => place({ id: `N${i + 1}`, type: 'note', detail: noteText(n.text) }, n.section));
+        rows(o?.visuals)
+          .filter((v) => part(v?.title, 160) && part(v?.shows, 600))
+          .slice(0, 4)
+          .forEach((v, i) => place({ id: `V${i + 1}`, type: 'visual', kind: part(v.kind, 60), title: part(v.title, 160), detail: part(v.shows, 600) }, v.section));
+        // The last CTA closes the blog
+        ctas.slice(0, -1).forEach((c, i) => place(cta(c, i), c.section));
+      }
+      return {
+        name: oneLine(o?.name, 120),
+        title: oneLine(o?.title, 200),
+        angle: oneLine(o?.angle, 400),
+        keyTakeaways: lines(o?.keyTakeaways, 300, 6),
+        sections,
+        finalCta: ctas.length ? cta(ctas.at(-1), ctas.length - 1) : null,
+        faqs: lines(o?.faqs, 200, 8),
+        links: [...new Set([o?.links].flat().map(String))].map((id) => byId.get(id)?.url).filter(Boolean).slice(0, 6),
+      };
+    })
+    .filter((o) => o.title && !outlineGaps(o).length)
     .slice(0, 4);
+}
+
+const extrasOf = (outline) => rows(outline?.sections).flatMap((s) => rows(s.extras));
+/** The rows the AI wrote for a planned table, or null when it is unusable. */
+function tableRows(json, planned) {
+  const found = rows(json?.tables).find((t) => String(t?.id) === planned.id);
+  const width = planned.columns.length;
+  const body = rows(found?.rows)
+    .map((r) => rows(r).map((c) => part(c, 300)))
+    .filter((r) => r.filter(Boolean).length >= 2)
+    // The column names again, or a "---" line, are not data
+    .filter((r) => !r.every((c, i) => !c || /^[-:\s]+$/.test(c) || c.toLowerCase() === planned.columns[i]?.toLowerCase()))
+    .map((r) => Array.from({ length: width }, (_, i) => r[i] || '-'));
+  return body.length >= 2 ? body : null;
+}
+
+/** Parts of the approved outline that the written blog lacks. */
+export function articleGaps(json, outline) {
+  const planned = rows(outline?.sections);
+  const written = rows(json?.sections);
+  return [
+    written.length < planned.length && `all ${planned.length} sections`,
+    ...planned.map((s, i) => rows(s.subheadings).length > 0 && !rows(written[i]?.blocks).some((b) => /^\s*###\s/.test(b)) && `"### " subheadings in the section "${s.heading}"`),
+    ...extrasOf(outline).filter((x) => x.type === 'table' && !tableRows(json, x)).map((x) => `table ${x.id} with at least 3 rows`),
+    rows(outline?.keyTakeaways).length > 0 && lines(json?.keyTakeaways, 400, 6).length < 3 && 'keyTakeaways',
+    rows(outline?.faqs).length > 0 && rows(json?.faqs).filter((f) => oneLine(f?.question, 200) && oneLine(f?.answer, 3000)).length < 3 && 'faqs with answers',
+  ].filter(Boolean);
 }
 
 const numbersIn = (text) => (String(text).match(/\d[\d,]*(?:\.\d+)?/g) || []).map((x) => String(Number(x.replace(/,/g, ''))));
@@ -118,8 +200,44 @@ const wordsToDigits = (text) =>
 // "According to data from …": a person must confirm the source says so
 const OUTSIDE_SOURCE = /\baccording to\b|\b(?:data|research|stud(?:y|ies)|surveys?|reports?|statistics) (?:from|by|shows?|finds?|found|suggests?|indicates?|tracked)\b/i;
 
-/** The article as Markdown. The layout is made here, because weaker models forget line breaks. */
-export function buildArticle(json) {
+/** Signs of a lazy answer. Worth asking once more, but not worth losing the draft. */
+export function articleWeaknesses(json, outline) {
+  const plain = (v) => topicKey(String(v ?? '').replace(/^\s*(?:[-*•]|\d+[.)])\s+/, ''));
+  const points = new Set(rows(outline?.sections).flatMap((s) => rows(s.points)).map(plain));
+  const copied = rows(json?.sections).flatMap((s) => rows(s?.blocks)).filter((b) => points.has(plain(b))).length;
+  const words = wordCount(buildArticle(json, outline));
+  return [
+    copied > 3 && 'its own text: outline points were copied instead of explained in full paragraphs',
+    words < 1100 && `enough depth: it had only ${words} words, and 1200-1800 are needed`,
+  ].filter(Boolean);
+}
+
+/**
+ * The article as Markdown. The layout is made here, because weaker models forget line breaks,
+ * and every planned table, visual, note and CTA is put in its place from the approved outline.
+ * Marked boxes: > [!NOTE] text   > [!CTA] title | text | [button](url)   > [!VISUAL] title | what to show
+ */
+export function buildArticle(json, outline = {}) {
+  const written = (list, id) => part(rows(list).find((x) => String(x?.id) === id)?.text, 500);
+  /** CTA text without its headline in front, which is shown above it already. */
+  const ctaText = (x) => {
+    const text = written(json?.ctas, x.id) || x.detail;
+    const rest = text.toLowerCase().startsWith(x.title.toLowerCase()) ? text.slice(x.title.length).replace(/^[\s.:!?,–—-]+/, '') : text;
+    return rest || x.detail;
+  };
+  const extra = (x) => {
+    if (x.type === 'table') {
+      const body = tableRows(json, x);
+      if (!body) return '';
+      const tr = (cells) => `| ${cells.join(' | ')} |`;
+      return `**${x.title}**\n\n${[tr(x.columns), tr(x.columns.map(() => '---')), ...body.map(tr)].join('\n')}`;
+    }
+    if (x.type === 'note') return `> [!NOTE] ${noteText(written(json?.notes, x.id)) || x.detail}`;
+    if (x.type === 'visual') return `> [!VISUAL] ${x.title} | ${[x.kind, x.detail].filter(Boolean).join(': ')}`;
+    return `> [!CTA] ${[x.title, ctaText(x), x.url ? `[${x.button}](${x.url})` : x.button].filter(Boolean).join(' | ')}`;
+  };
+  const order = ['table', 'note', 'visual', 'cta'];
+  const extras = rows(outline?.sections).map((s) => [...rows(s.extras)].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type)).map(extra).filter(Boolean));
   const blocks = (v) => {
     const lines = [v].flat().map((b) => String(b ?? '').trim()).filter(Boolean);
     // List items and table rows stay together; everything else is its own paragraph
@@ -127,14 +245,25 @@ export function buildArticle(json) {
     return lines.map((l, i) => (i ? (kind(l) !== 'text' && kind(l) === kind(lines[i - 1]) ? '\n' : '\n\n') : '') + l).join('');
   };
   const heading = (v) => oneLine(v, 200).replace(/^#+\s*/, '');
-  const sections = (Array.isArray(json?.sections) ? json.sections : []).filter((s) => heading(s?.heading) && blocks(s?.blocks));
-  const faqs = (Array.isArray(json?.faqs) ? json.faqs : []).filter((f) => heading(f?.question) && oneLine(f?.answer, 3000));
+  const sections = rows(json?.sections).filter((s) => heading(s?.heading) && blocks(s?.blocks));
+  // If the AI merged sections, what belonged to the missing ones goes to the last one
+  const boxes = (i) => (i === sections.length - 1 ? extras.slice(i).flat() : extras[i] || []);
+  const takeaways = lines(json?.keyTakeaways, 400, 6).map((t) => `- ${t.replace(/^[-*•]\s+/, '')}`);
+  const faqs = rows(json?.faqs).filter((f) => heading(f?.question) && oneLine(f?.answer, 3000));
   return [
     blocks(json?.introduction),
-    ...sections.map((s) => `## ${heading(s.heading)}\n\n${blocks(s.blocks)}`),
+    ...(takeaways.length ? [`## Key takeaways\n\n${takeaways.join('\n')}`] : []),
+    ...sections.map((s, i) => [`## ${heading(s.heading)}`, blocks(s.blocks), ...boxes(i)].join('\n\n')),
     ...(faqs.length ? [`## Frequently asked questions\n\n${faqs.map((f) => `### ${heading(f.question)}\n\n${oneLine(f.answer, 3000)}`).join('\n\n')}`] : []),
     ...(blocks(json?.closing) ? [`## ${heading(json.closingHeading) || 'Next step'}\n\n${blocks(json.closing)}`] : []),
-  ].filter(Boolean).join('\n\n');
+    ...(outline?.finalCta ? [extra(outline.finalCta)] : []),
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+    // T1 is our own label; readers just see a table under the text
+    .replace(/\s*[([]T\d[)\]]/g, '')
+    .replace(/\b(?:the )?table T\d\b/gi, (m) => (/^[A-Z]/.test(m) && !/^Table/.test(m) ? 'The table below' : 'the table below'))
+    .replace(/(^|[.!?]\s+)the table below/gm, '$1The table below');
 }
 
 /** Remove links and images the AI added that don't lead to a known page of this website. */
@@ -163,7 +292,8 @@ export function sentencesToCheck(article, material, limit = 20) {
   const known = new Set(numbersIn(wordsToDigits(material)));
   const out = [];
   for (const line of String(article || '').split('\n')) {
-    const text = line.replace(/^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+|>\s*)/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`|]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (line.startsWith('> [!VISUAL]')) continue; // an instruction for the designer, not text for readers
+    const text = line.replace(/^> \[!\w+\]\s*/, '').replace(/^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+|>\s*)/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_`|]/g, ' ').replace(/\s+/g, ' ').trim();
     for (const sentence of text.split(/(?<=[.!?])\s+(?=\S)/)) {
       const unknown = numbersIn(wordsToDigits(sentence)).filter((x) => !known.has(x));
       // Small counts such as "3 steps" are fine; prices, percentages and bigger numbers are claims
