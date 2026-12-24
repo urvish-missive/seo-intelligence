@@ -24,6 +24,80 @@ function getDaysAgoDate(days) {
   return d.toISOString().split('T')[0];
 }
 
+const PAGE_SIZE = 50000;
+const WRITE_ROWS = 1000;
+const int = (m) => parseInt(m?.value || '0', 10);
+const float = (m) => parseFloat(m?.value || '0');
+
+/**
+ * Every row of a report. GA4 sends 10,000 rows unless told otherwise and leaves out the
+ * rest without an error, so ask again until all are here.
+ */
+export async function fetchAllRows(dataClient, property, requestBody, onCall = () => {}) {
+  const rows = [];
+  for (;;) {
+    onCall();
+    const { data } = await dataClient.properties.runReport({
+      property,
+      requestBody: {
+        ...requestBody,
+        orderBys: requestBody.dimensions.map((d) => ({ dimension: { dimensionName: d.name } })), // fixed order, so parts don't overlap
+        limit: PAGE_SIZE,
+        offset: rows.length,
+      },
+    });
+    const part = data.rows || [];
+    rows.push(...part);
+    if (!part.length || rows.length >= Number(data.rowCount || 0)) return rows;
+  }
+}
+
+/**
+ * Join rows the database can't keep apart: its unique keys ignore case and only look at
+ * the first characters of long texts. Counts are added; rates are averaged by sessions.
+ */
+export function joinSameKeys(rows, keyLengths, rates = []) {
+  const joined = new Map();
+  for (const row of rows) {
+    const key = [row.date, ...Object.entries(keyLengths).map(([k, len]) => row[k].slice(0, len).trimEnd().toLowerCase())].join('\u0000');
+    const old = joined.get(key);
+    if (!old) {
+      joined.set(key, { ...row });
+      continue;
+    }
+    const sessions = old.sessions + row.sessions;
+    for (const k of rates) old[k] = sessions ? (old[k] * old.sessions + row[k] * row.sessions) / sessions : old[k];
+    for (const [k, v] of Object.entries(row)) if (typeof v === 'number' && !rates.includes(k)) old[k] += v;
+  }
+  return [...joined.values()];
+}
+
+/** Replace the days in `rows`, some days at a time. Days GA4 sent nothing for are left alone. */
+export async function replaceDays(model, websiteId, rows) {
+  const byDate = new Map();
+  for (const row of rows) byDate.set(row.date, [...(byDate.get(row.date) || []), row]);
+  let batch = [];
+  let dates = [];
+  const save = async () => {
+    if (!dates.length) return;
+    const parts = [];
+    for (let i = 0; i < batch.length; i += WRITE_ROWS) parts.push(batch.slice(i, i + WRITE_ROWS));
+    await prisma.$transaction([
+      prisma[model].deleteMany({ where: { websiteId, date: { in: dates } } }),
+      ...parts.map((data) => prisma[model].createMany({ data, skipDuplicates: true })),
+    ]);
+    batch = [];
+    dates = [];
+  };
+  for (const [date, dayRows] of byDate) {
+    if (batch.length + dayRows.length > WRITE_ROWS) await save();
+    dates.push(date);
+    batch.push(...dayRows.map((row) => ({ websiteId, ...row })));
+  }
+  await save();
+  return rows.length;
+}
+
 export class GA4DataService {
   /**
    * Import GA4 data for a specific website across a date range.
@@ -187,214 +261,80 @@ export class GA4DataService {
         rowsInserted++;
       }
 
-      // ─── 2. Landing Pages Report ─────────────────────────────────────────
-      apiCallsUsed++;
-      const landingResponse = await dataClient.properties.runReport({
-        property: propertyPath,
-        requestBody: {
-          dateRanges: [{ startDate: start, endDate: end }],
-          dimensions: [{ name: 'date' }, { name: 'landingPagePlusQueryString' }],
-          metrics: [
-            { name: 'sessions' },
-            { name: 'totalUsers' },
-            { name: 'newUsers' },
-            { name: 'engagedSessions' },
-            { name: 'engagementRate' },
-            { name: 'averageSessionDuration' },
-            { name: 'conversions' },
-            { name: 'bounceRate' },
-            { name: 'screenPageViews' },
-          ],
-          limit: 1000,
-        },
+      // ─── 2–5. Landing pages, traffic sources, devices, countries ──────────
+      const importRows = async ({ model, dimensions, metrics, toRow, keyLengths, rates }) => {
+        const fetched = await fetchAllRows(
+          dataClient,
+          propertyPath,
+          {
+            dateRanges: [{ startDate: start, endDate: end }],
+            dimensions: ['date', ...dimensions].map((name) => ({ name })),
+            metrics: metrics.map((name) => ({ name })),
+          },
+          () => { apiCallsUsed++; }
+        );
+        rowsFetched += fetched.length;
+        const rows = fetched.map((row) => ({
+          date: formatGA4Date(row.dimensionValues[0]?.value),
+          ...toRow(row.dimensionValues.slice(1).map((d) => d?.value), row.metricValues || []),
+        }));
+        rowsInserted += await replaceDays(model, websiteId, joinSameKeys(rows, keyLengths, rates));
+      };
+
+      await importRows({
+        model: 'gA4LandingPageMetric',
+        dimensions: ['landingPagePlusQueryString'],
+        metrics: ['sessions', 'totalUsers', 'newUsers', 'engagedSessions', 'engagementRate', 'averageSessionDuration', 'conversions', 'bounceRate', 'screenPageViews'],
+        keyLengths: { landingPage: 200 },
+        rates: ['engagementRate', 'avgEngagementTimeSec', 'bounceRate'],
+        toRow: ([page], mv) => ({
+          landingPage: (page || '(not set)').substring(0, 1000),
+          sessions: int(mv[0]),
+          users: int(mv[1]),
+          newUsers: int(mv[2]),
+          engagedSessions: int(mv[3]),
+          engagementRate: float(mv[4]),
+          avgEngagementTimeSec: float(mv[5]),
+          conversions: int(mv[6]),
+          bounceRate: float(mv[7]),
+          screenPageViews: int(mv[8]),
+        }),
       });
 
-      const landingRows = landingResponse.data.rows || [];
-      rowsFetched += landingRows.length;
-
-      for (const row of landingRows) {
-        const dateStr = formatGA4Date(row.dimensionValues[0]?.value);
-        const landingPage = (row.dimensionValues[1]?.value || '/').substring(0, 1000);
-        const mv = row.metricValues;
-
-        await prisma.gA4LandingPageMetric.upsert({
-          where: {
-            websiteId_date_landingPage: {
-              websiteId,
-              date: dateStr,
-              landingPage,
-            },
-          },
-          update: {
-            sessions: parseInt(mv[0]?.value || '0', 10),
-            users: parseInt(mv[1]?.value || '0', 10),
-            newUsers: parseInt(mv[2]?.value || '0', 10),
-            engagedSessions: parseInt(mv[3]?.value || '0', 10),
-            engagementRate: parseFloat(mv[4]?.value || '0'),
-            avgEngagementTimeSec: parseFloat(mv[5]?.value || '0'),
-            conversions: parseInt(mv[6]?.value || '0', 10),
-            bounceRate: parseFloat(mv[7]?.value || '0'),
-            screenPageViews: parseInt(mv[8]?.value || '0', 10),
-          },
-          create: {
-            websiteId,
-            date: dateStr,
-            landingPage,
-            sessions: parseInt(mv[0]?.value || '0', 10),
-            users: parseInt(mv[1]?.value || '0', 10),
-            newUsers: parseInt(mv[2]?.value || '0', 10),
-            engagedSessions: parseInt(mv[3]?.value || '0', 10),
-            engagementRate: parseFloat(mv[4]?.value || '0'),
-            avgEngagementTimeSec: parseFloat(mv[5]?.value || '0'),
-            conversions: parseInt(mv[6]?.value || '0', 10),
-            bounceRate: parseFloat(mv[7]?.value || '0'),
-            screenPageViews: parseInt(mv[8]?.value || '0', 10),
-          },
-        });
-        rowsInserted++;
-      }
-
-      // ─── 3. Traffic Sources Report ───────────────────────────────────────
-      apiCallsUsed++;
-      const sourceResponse = await dataClient.properties.runReport({
-        property: propertyPath,
-        requestBody: {
-          dateRanges: [{ startDate: start, endDate: end }],
-          dimensions: [{ name: 'date' }, { name: 'sessionSource' }, { name: 'sessionMedium' }],
-          metrics: [
-            { name: 'sessions' },
-            { name: 'totalUsers' },
-            { name: 'newUsers' },
-            { name: 'conversions' },
-            { name: 'engagedSessions' },
-          ],
-          limit: 1000,
-        },
+      await importRows({
+        model: 'gA4TrafficSourceMetric',
+        dimensions: ['sessionSource', 'sessionMedium'],
+        metrics: ['sessions', 'totalUsers', 'newUsers', 'conversions', 'engagedSessions'],
+        keyLengths: { source: 100, medium: 100 },
+        toRow: ([source, medium], mv) => ({
+          source: (source || '(direct)').substring(0, 255),
+          medium: (medium || '(none)').substring(0, 255),
+          sessions: int(mv[0]),
+          users: int(mv[1]),
+          newUsers: int(mv[2]),
+          conversions: int(mv[3]),
+          engagedSessions: int(mv[4]),
+        }),
       });
 
-      const sourceRows = sourceResponse.data.rows || [];
-      rowsFetched += sourceRows.length;
-
-      for (const row of sourceRows) {
-        const dateStr = formatGA4Date(row.dimensionValues[0]?.value);
-        const source = (row.dimensionValues[1]?.value || '(direct)').substring(0, 255);
-        const medium = (row.dimensionValues[2]?.value || '(none)').substring(0, 255);
-        const mv = row.metricValues;
-
-        await prisma.gA4TrafficSourceMetric.upsert({
-          where: {
-            websiteId_date_source_medium: {
-              websiteId,
-              date: dateStr,
-              source,
-              medium,
-            },
-          },
-          update: {
-            sessions: parseInt(mv[0]?.value || '0', 10),
-            users: parseInt(mv[1]?.value || '0', 10),
-            newUsers: parseInt(mv[2]?.value || '0', 10),
-            conversions: parseInt(mv[3]?.value || '0', 10),
-            engagedSessions: parseInt(mv[4]?.value || '0', 10),
-          },
-          create: {
-            websiteId,
-            date: dateStr,
-            source,
-            medium,
-            sessions: parseInt(mv[0]?.value || '0', 10),
-            users: parseInt(mv[1]?.value || '0', 10),
-            newUsers: parseInt(mv[2]?.value || '0', 10),
-            conversions: parseInt(mv[3]?.value || '0', 10),
-            engagedSessions: parseInt(mv[4]?.value || '0', 10),
-          },
-        });
-        rowsInserted++;
-      }
-
-      // ─── 4. Device Categories ────────────────────────────────────────────
-      apiCallsUsed++;
-      const deviceResponse = await dataClient.properties.runReport({
-        property: propertyPath,
-        requestBody: {
-          dateRanges: [{ startDate: start, endDate: end }],
-          dimensions: [{ name: 'date' }, { name: 'deviceCategory' }],
-          metrics: [
-            { name: 'sessions' },
-            { name: 'totalUsers' },
-            { name: 'conversions' },
-            { name: 'engagementRate' },
-          ],
-        },
+      await importRows({
+        model: 'gA4DeviceMetric',
+        dimensions: ['deviceCategory'],
+        metrics: ['sessions', 'totalUsers', 'conversions', 'engagementRate'],
+        keyLengths: { deviceCategory: 100 },
+        rates: ['engagementRate'],
+        toRow: ([device], mv) => ({ deviceCategory: device || 'desktop', sessions: int(mv[0]), users: int(mv[1]), conversions: int(mv[2]), engagementRate: float(mv[3]) }),
       });
 
-      const deviceRows = deviceResponse.data.rows || [];
-      rowsFetched += deviceRows.length;
-
-      for (const row of deviceRows) {
-        const dateStr = formatGA4Date(row.dimensionValues[0]?.value);
-        const deviceCategory = row.dimensionValues[1]?.value || 'desktop';
-        const mv = row.metricValues;
-
-        await prisma.gA4DeviceMetric.upsert({
-          where: {
-            websiteId_date_deviceCategory: {
-              websiteId,
-              date: dateStr,
-              deviceCategory,
-            },
-          },
-          update: {
-            sessions: parseInt(mv[0]?.value || '0', 10),
-            users: parseInt(mv[1]?.value || '0', 10),
-            conversions: parseInt(mv[2]?.value || '0', 10),
-            engagementRate: parseFloat(mv[3]?.value || '0'),
-          },
-          create: {
-            websiteId,
-            date: dateStr,
-            deviceCategory,
-            sessions: parseInt(mv[0]?.value || '0', 10),
-            users: parseInt(mv[1]?.value || '0', 10),
-            conversions: parseInt(mv[2]?.value || '0', 10),
-            engagementRate: parseFloat(mv[3]?.value || '0'),
-          },
-        });
-        rowsInserted++;
-      }
+      await importRows({
+        model: 'gA4CountryMetric',
+        dimensions: ['country'],
+        metrics: ['sessions', 'totalUsers', 'conversions'],
+        keyLengths: { country: 100 },
+        toRow: ([country], mv) => ({ country: (country || 'Unknown').substring(0, 100), sessions: int(mv[0]), users: int(mv[1]), conversions: int(mv[2]) }),
+      });
 
       // ─── Finalize Connection Status & Sync History ────────────────────────
-      apiCallsUsed++;
-      const countryResponse = await dataClient.properties.runReport({
-        property: propertyPath,
-        requestBody: {
-          dateRanges: [{ startDate: start, endDate: end }],
-          dimensions: [{ name: 'date' }, { name: 'country' }],
-          metrics: [{ name: 'sessions' }, { name: 'totalUsers' }, { name: 'conversions' }],
-          limit: 10000,
-        },
-      });
-      const countryRows = countryResponse.data.rows || [];
-      rowsFetched += countryRows.length;
-
-      for (const row of countryRows) {
-        const dateStr = formatGA4Date(row.dimensionValues[0]?.value);
-        const country = (row.dimensionValues[1]?.value || 'Unknown').substring(0, 100);
-        const metrics = row.metricValues || [];
-        const values = {
-          sessions: parseInt(metrics[0]?.value || '0', 10),
-          users: parseInt(metrics[1]?.value || '0', 10),
-          conversions: parseInt(metrics[2]?.value || '0', 10),
-        };
-
-        await prisma.gA4CountryMetric.upsert({
-          where: { websiteId_date_country: { websiteId, date: dateStr, country } },
-          update: values,
-          create: { websiteId, date: dateStr, country, ...values },
-        });
-        rowsInserted++;
-      }
-
       await prisma.integrationConnection.update({
         where: { id: connection.id },
         data: {
