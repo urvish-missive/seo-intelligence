@@ -45,7 +45,7 @@ const FLAT_POSITION = 0.5;
 
 // ── Facts ───────────────────────────────────────────────────────────────────
 /** Compare a count between periods. dir: 'good' | 'bad' | 'flat' | null (can't judge). */
-function compareCount(cur, prev) {
+export function compareCount(cur, prev) {
   if (Math.max(cur, prev) < SMALL) return { dir: null, text: `${n(cur)} (previous period ${n(prev)}; numbers too small to call a trend)` };
   const ch = changeOf(cur, prev);
   if (ch === null) return { dir: 'good', text: `${n(cur)}, up from 0` };
@@ -284,7 +284,7 @@ const SENTENCE = {
   required: ['text', 'facts'],
 };
 const LIST = { type: 'array', items: SENTENCE };
-const SCHEMA = {
+export const SCHEMA = {
   type: 'object',
   properties: { headline: SENTENCE, wins: LIST, watch: LIST, actions: LIST },
   required: ['headline', 'wins', 'watch', 'actions'],
@@ -321,7 +321,7 @@ const systemPrompt = (clientName, periodLabel) =>
     '- Use an empty list rather than filler. Do not repeat a point or a number across lists. Plain words, no jargon. At most 40 words per point and 25 words per action.',
   ].join('\n');
 
-const factList = (facts) => `FACTS:\n${facts.map((f) => `${f.id} [${f.dir || 'info'}] ${f.text}`).join('\n')}`;
+export const factList = (facts) => `FACTS:\n${facts.map((f) => `${f.id} [${f.dir || 'info'}] ${f.text}`).join('\n')}`;
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 

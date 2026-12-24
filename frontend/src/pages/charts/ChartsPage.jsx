@@ -470,7 +470,7 @@ export default function ChartsPage() {
   };
 
   const metricValid = !!metrics[metric];
-  // Search Console "Generative AI" metrics come from uploads, not the API
+  // Search Console "Generative AI" metrics: fetched with every sync, or uploaded
   const aiMetricActive =
     mode === 'single'
       ? !!metrics[metric]?.upload
@@ -1253,12 +1253,12 @@ export default function ChartsPage() {
             <span className="flex items-center gap-1.5">
               <Info className="w-3.5 h-3.5 flex-shrink-0" />
               {!gscAiStatus.hasData
-                ? "Search Console AI data isn't in Google's API, so it comes from the Generative AI features export. Nothing uploaded for this website yet."
-                : `AI data uploaded for ${gscAiStatus.from} → ${gscAiStatus.to}. Last upload ${gscAiStatus.daysSinceUpload === 0 ? 'today' : `${gscAiStatus.daysSinceUpload} days ago`}${gscAiStatus.due ? ' — time to upload the latest export.' : '.'}`}
+                ? 'No AI data for this website yet. It is fetched automatically the next time Search Console syncs.'
+                : `AI data from ${gscAiStatus.from} to ${gscAiStatus.to}. Last updated ${gscAiStatus.daysSinceUpload === 0 ? 'today' : `${gscAiStatus.daysSinceUpload} days ago`}${gscAiStatus.due ? '. Sync Search Console to get the latest days.' : '.'}`}
             </span>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setGscAiImportOpen(true)}>
               <Upload className="w-3.5 h-3.5" />
-              {gscAiStatus.hasData ? 'Upload latest export' : 'Upload export'}
+              Upload by hand
             </button>
           </div>
         )}
@@ -1278,7 +1278,7 @@ export default function ChartsPage() {
             <span>No data for this period.</span>
             <span className="text-xs">
               {aiMetricActive
-                ? 'Upload the Generative AI features export from Search Console to see AI clicks, impressions and CTR.'
+                ? 'Sync Search Console for this website to get AI clicks, impressions and CTR.'
                 : 'Check that this tool is connected and synced for the selected website.'}
             </span>
           </div>

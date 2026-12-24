@@ -96,6 +96,7 @@ export const baseApi = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithReauth,
   tagTypes: [
+    'AiSearch',
     'Auth',
     'User',
     'Workspace',

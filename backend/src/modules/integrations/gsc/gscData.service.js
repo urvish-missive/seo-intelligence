@@ -5,12 +5,15 @@ import GoogleClientFactory from '../google/googleClient.factory.js';
 import prisma from '../../../config/database.js';
 import { NotFoundError, BadRequestError } from '../../../middleware/errorHandler.js';
 import logger from '../../../utils/logger.js';
+import { gscAiImportService } from './gscAiImport.service.js';
 import { safeAuditLog } from '../../../utils/safeAuditLog.js';
 import { markStale } from '../../analytics/gscQueryRollup.js';
 import { trackerService } from '../../tracker/tracker.service.js';
 
 const PAGE_SIZE = 25000; // Search Analytics API maximum rowLimit
 const WRITE_BATCH_SIZE = 250;
+export const AI_SCOPE = 'GENERATIVE_AI'; // Google's AI answers (AI Overviews and AI Mode) only
+const AI_HISTORY_DAYS = 480; // the API keeps about 16 months
 
 /**
  * Get date N days ago as YYYY-MM-DD (UTC).
@@ -25,7 +28,7 @@ function getDaysAgoDate(days) {
  * Pull every row for a Search Analytics request, following startRow pagination.
  * dataState "all" includes fresh (not yet finalised) data so recent days are not missing.
  */
-async function fetchSearchAnalyticsRows(client, siteUrl, requestBody, onRequest = () => {}) {
+export async function fetchSearchAnalyticsRows(client, siteUrl, requestBody, onRequest = () => {}) {
   const rows = [];
   let startRow = 0;
 
@@ -229,6 +232,25 @@ export class GSCDataService {
           create: { websiteId, date, country, ...values },
         });
       });
+
+      // ─── 6. Google's AI answers, one row per day ──────────────────────────
+      // One small request covers all history, so gaps fill themselves. If Google
+      // refuses it, the rest of the sync still counts.
+      try {
+        const aiRows = await fetchSearchAnalyticsRows(
+          gscClient,
+          siteUrl,
+          { startDate: getDaysAgoDate(AI_HISTORY_DAYS), endDate: getDaysAgoDate(1), dimensions: ['date'], scope: AI_SCOPE },
+          countCall
+        );
+        rowsFetched += aiRows.length;
+        rowsInserted += await gscAiImportService.saveDays(
+          websiteId,
+          aiRows.map((r) => ({ date: r.keys[0], clicks: Math.round(r.clicks || 0), impressions: Math.round(r.impressions || 0) }))
+        );
+      } catch (aiErr) {
+        logger.warn(`GSC AI data could not be fetched for ${siteUrl}: ${describeGoogleError(aiErr).message}`);
+      }
 
       if (dailyRows.length === 0) {
         logger.warn(

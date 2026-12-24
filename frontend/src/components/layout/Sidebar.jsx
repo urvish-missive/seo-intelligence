@@ -16,6 +16,7 @@ import {
   FileText,
   Plug,
   Radar,
+  Trophy,
   X,
 } from 'lucide-react';
 import Logo from '../common/Logo.jsx';
@@ -29,6 +30,7 @@ export default function Sidebar({ isOpen = false, onClose }) {
     { name: 'Overview', href: '/', icon: LayoutDashboard },
     { name: 'Compare Tool', href: '/charts', icon: BarChart4 },
     { name: 'Insights', href: '/insights', icon: Lightbulb },
+    { name: 'AI Search', href: '/ai-search', icon: Trophy },
     { name: 'Content tracker', href: '/tracker', icon: ClipboardList },
     { name: 'Blog Studio', href: '/blog', icon: PenLine },
     { name: 'Own Tracking', href: '/site-tracking', icon: Radar },

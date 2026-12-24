@@ -5,6 +5,7 @@ export const APP_PAGES = [
   { key: 'overview', label: 'Overview', href: '/' },
   { key: 'charts', label: 'Compare Tool', href: '/charts' },
   { key: 'insights', label: 'Insights', href: '/insights' },
+  { key: 'ai-search', label: 'AI Search', href: '/ai-search' },
   { key: 'tracker', label: 'Content tracker', href: '/tracker' },
   { key: 'blog', label: 'Blog Studio', href: '/blog' },
   { key: 'site-tracking', label: 'Own Tracking', href: '/site-tracking' },

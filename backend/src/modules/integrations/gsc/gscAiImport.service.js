@@ -1,9 +1,10 @@
 // backend/src/modules/integrations/gsc/gscAiImport.service.js
 // Search Console "Generative AI features" report (AI Overviews / AI Mode).
 //
-// Google's Search Console API doesn't expose this report (tested: every AI
-// search type, dimension and filter is rejected), so it comes in through the
-// report's own EXPORT → Download CSV file. That download is a .zip with one
+// Every Search Console sync fetches this from Google's API (scope GENERATIVE_AI,
+// see gscData.service.js). It can also be uploaded by hand, for websites that are
+// not connected or for days older than the API's 16 months, through the report's
+// own EXPORT → Download CSV file. That download is a .zip with one
 // CSV per tab (Dates, Pages, Countries, Devices, Filters). We read the daily
 // file and store one row per day in gsc_ai_daily_metrics. Uploading again
 // replaces the days it covers, so overlapping exports never double count.
@@ -283,7 +284,21 @@ export class GscAiImportService {
     return { ...preview, saved: days.length };
   }
 
-  /** What's stored and when it was last uploaded (for the reminder). */
+  /** Save days fetched from Google. Only new or changed days are written. */
+  async saveDays(websiteId, days) {
+    if (!days.length) return 0;
+    const stored = await prisma.gSCAiDailyMetric.findMany({ where: { websiteId }, select: { date: true, clicks: true, impressions: true } });
+    const old = new Map(stored.map((d) => [d.date, d]));
+    const changed = days.filter((d) => old.get(d.date)?.clicks !== d.clicks || old.get(d.date)?.impressions !== d.impressions);
+    if (!changed.length) return 0;
+    await prisma.$transaction([
+      prisma.gSCAiDailyMetric.deleteMany({ where: { websiteId, date: { in: changed.map((d) => d.date) } } }),
+      prisma.gSCAiDailyMetric.createMany({ data: changed.map((d) => ({ websiteId, ...d })) }),
+    ]);
+    return changed.length;
+  }
+
+  /** What's stored and when it was last fetched or uploaded. */
   async status(workspaceId, websiteId) {
     await this.website(workspaceId, websiteId);
     const agg = await prisma.gSCAiDailyMetric.aggregate({

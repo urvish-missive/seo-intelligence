@@ -982,7 +982,7 @@ model GSCQueryRollupState {
 }
 
 /// Search Console "Generative AI" report (AI Overviews / AI Mode), one row per day.
-/// The Search Console API doesn't expose this yet, so it comes from the report's CSV export.
+/// Fetched with every Search Console sync; can also be uploaded from the report's CSV export.
 model GSCAiDailyMetric {
   id          String   @id @default(uuid())
   websiteId   String
@@ -2025,4 +2025,17 @@ model BlogPost {
 
   @@index([websiteId, status])
   @@map("blog_posts")
+}
+
+/// AI Search: the monthly comment and AI-written summary, for all websites together.
+/// (Table is also created at startup by config/schemaUpgrades.js.)
+model AiSearchMonth {
+  workspaceId String
+  month       String   @db.Char(7)
+  note        String?  @db.Text
+  summary     String?  @db.Text // JSON: headline, wins, watch, actions, model, at, dataTo
+  updatedAt   DateTime @updatedAt
+
+  @@id([workspaceId, month])
+  @@map("ai_search_months")
 }

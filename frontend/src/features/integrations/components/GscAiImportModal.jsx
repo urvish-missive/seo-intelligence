@@ -1,6 +1,6 @@
 // frontend/src/features/integrations/components/GscAiImportModal.jsx
-// Upload Search Console's "Generative AI features" export. Google's API
-// doesn't include this report, so it comes from the report's EXPORT button.
+// Upload Search Console's "Generative AI features" export by hand. Normally every
+// Search Console sync fetches it; this is for websites that are not connected.
 // Steps: pick the .zip (or its CSVs) → check the preview → save.
 
 import React, { useRef, useState } from 'react';
@@ -94,7 +94,7 @@ export default function GscAiImportModal({ isOpen, onClose, workspaceId, website
             <Sparkles className="w-4 h-4 text-brand-600" />
             Generative AI features (AI Overviews and AI Mode)
           </p>
-          <p>Google doesn&apos;t offer this report through its API yet, so it&apos;s added from the report&apos;s export:</p>
+          <p>This data is fetched automatically with every Search Console sync. Upload it by hand only if a website is not connected:</p>
           <ol className="list-decimal list-inside space-y-0.5 pl-1">
             <li>
               In <strong>Search Console → Performance → Generative AI features</strong>, choose a period (<strong>More → Last 16 months</strong> the first time).

@@ -174,6 +174,15 @@ const TABLES = [
     INDEX blog_posts_websiteId_status_idx (websiteId, status),
     PRIMARY KEY (id)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  // AI Search (modules/aiSearch): the monthly comment and AI-written summary
+  `CREATE TABLE IF NOT EXISTS ai_search_months (
+    workspaceId VARCHAR(191) NOT NULL,
+    month CHAR(7) NOT NULL,
+    note TEXT NULL,
+    summary TEXT NULL,
+    updatedAt DATETIME(3) NOT NULL,
+    PRIMARY KEY (workspaceId, month)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
   // Alerts: how each important page looked at the last check (modules/notifications/pageWatch.js)
   `CREATE TABLE IF NOT EXISTS page_watch (
     websiteId VARCHAR(191) NOT NULL,
